@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.41.2] - 2026-11-30
+
 ### Fixed
 - **A merge summary's context holds only what the merge brought in.** A merge stores the merge-base of its parents as its base, and its context was built from `base..merge`, so when the target branch had moved on after the branch was cut, `repo summarize --pending` (and `GET /v1/repos/:ref/summaries/pending`) listed the target branch's own commits, files and diff as part of the merge, and the skeleton counted them: measured on one store, 254 of 422 merge summaries were inflated, one listing 558 commits for a merge that brought in 3. Agents writing the summary took those commits for the merge's and noted other issues it never carried, and with `--with-diff` the merge's own diff could be cut off by `maxDiffBytes`. The commits, changed files, diffstat, diff and new skeletons now cover `<merge>^1..<merge>`, the range covered-skeleton dismissal already used. The stored base and `range_fingerprint` are unchanged, so no merge gets a second summary (issue-44).
 
