@@ -19,7 +19,7 @@
 
 ## 現況
 
-**現行 review**: review-1598853.md
+**現行 review**: review-3fb8be3.md
 
 ## 涉及檔案
 
@@ -101,6 +101,7 @@
 | 2026-11-30 | 步驟 1～3 完成：紅燈後以共用的 `contextBaseOf` 修正 merge 的 context 範圍，CI repo 組全綠 |
 | 2026-11-30 | 獨立審查 review-1598853：PASS，SHOULD FIX 1 項（需決策）、NICE TO HAVE 2 項待使用者決定 |
 | 2026-11-30 | 使用者對 review-1598853 的建議都照建議處理（結論記在 TBD-2～4）；修正後送增量覆審 |
+| 2026-11-30 | 增量覆審 review-3fb8be3：PASS，SHOULD FIX 1 項待使用者決定 |
 
 ---
 **建立日期**: 2026-11-30  
