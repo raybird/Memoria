@@ -72,16 +72,25 @@
    - 完成證據：✅ 2026-11-30。改動前跑 GitNexus impact：`createRangeSummary` 是 CRITICAL（d=1 是 `runSummaryPipeline`、`summarizeBranch`、`summarizeExplicitRange`、`summarizeMergeCommit`、`summarizeTag`），`MemoriaCore.repoPendingSummaries` 是 HIGH（CLI 的 repo 命令與 HTTP），`dismissCoveredCommitRanges` 是 HIGH（`repoSubmitSummary`）；只有 merge 類型的行為改變，使用者在建立 issue 時已被告知 CRITICAL 與 HIGH。`src/core/git/summary-pipeline.ts` 新增 `contextBaseOf`：merge 回傳 `<merge>^1`，其他類型回傳存下的 base。`createRangeSummary`（新骨架）、`MemoriaCore.repoPendingSummaries`（`--pending` 與 HTTP）與 `dismissCoveredCommitRanges` 都改用它，覆蓋判定原本寫死的 `^1..` 改成共用 helper，行為不變。存下的 base 與 `range_fingerprint` 沒有改。`pnpm run check` 通過，`bash scripts/test-repo-summary.sh` exit 0，issue-44 段 10 條全部通過，issue-20 與 `dismissed_covered` 的既有斷言沒有改值。
      - 變異測試，每次都先 build 再跑 `bash scripts/test-repo-summary.sh`：新骨架改回用存下的 base，exit 1，停在 `AC-1 skeleton counts only what the merge brought in`；`--pending` 改回用存下的 base，exit 1，停在 `AC-1 context commits are the merge and feat-1`；覆蓋判定改回用存下的 base，exit 1，停在既有的 `merge write-back reports what it covered`（得到 2）。還原後重新 build。三處都各有斷言守住。
    - 精煉：no-op。範圍規則只在 `contextBaseOf` 定義一次，三個呼叫點都只有一行，沒有可以再簡化的地方。
+   - 完成證據（review-1598853 修正）：✅ 2026-11-30。
+     - TBD-3（人看的 `--pending` 輸出）：改動前跑 GitNexus impact，`registerRepoCommand` 是 LOW，直接呼叫者只有 `src/cli.ts` 的 `run`。`src/core/index.ts` 匯出 `contextBaseOf`；`src/cli/commands/repo.ts` 的範圍改印 `contextBaseOf` 的結果，新增 `shortRev` 把 40 碼 SHA 縮成 8 碼並保留 `^1`，merge 印成 `{head}^1..{head}`，其他類型照舊印存下的 base。斷言 `AC-1 human --pending prints the range its counts come from` 以 `1598853` 的 src 失敗，得到存下的 merge-base（例如 `4e24d242..f4ed0537`），改動後通過。
+     - TBD-4（先 `--merge` 的骨架）：`scripts/test-repo-summary.sh` 加一個 merge（分支 `feat3`，main 之後有 `tgt-5`），sync 之前先 `repo summarize --merge`，斷言建立 1 份、骨架是 `2 commit(s), 1 file(s) changed (+40/-0)`，之後 sync 不產生第二份。以 `bbee13a` 的 src 失敗，骨架是 `3 commit(s), 2 file(s) changed (+80/-0)`；`1598853` 起通過，所以這條是補持久的證據，不是新的行為。
+     - 紅燈都用 `assert_eq` 改成不中止的副本 `scripts/zz-red44b.sh` 取得，跑完即刪除；換 src 時以 `git stash push -- src` 收起改動、需要時 `git checkout bbee13a -- src`，跑完還原再 build。`1598853` 的 src 只有人看輸出那一條失敗，其餘都通過。
+     - 精煉：`shortRev` 只服務這一行，沒有可以再簡化的地方。
 3. ✅ **文件與回歸** — REFERENCE、architecture.md、CHANGELOG；跑 CI 的 repo 組。相依：步驟 2。對應 AC-3、AC-4。
    - 完成判準：repo 組 8 支全綠，`pnpm run check`、build、`node dist/cli.mjs --help`、`pnpm run release:docs-check` 通過；測試檔的改動只有新增行。
    - 完成證據：✅ 2026-11-30。`skills/memoria-memory-sync/deployed/DEPLOYED_REFERENCE.md` 的其他 issue 規則改成只看這次合併或發版帶進的提交，並寫明 merge 的 context 是 `<merge>^1..<merge>`；`docs/agents/architecture.md` 的 repo 段補上 `contextBaseOf` 與存下的 base 為何不變；`CHANGELOG.md` `[Unreleased]` 加 Fixed 一項，Compatibility and upgrade 寫明已寫入的摘要與升級前的骨架文字不會自動更正。`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`bash -n scripts/test-repo-summary.sh`、`pnpm run release:docs-check` 都通過。CI repo 組 8 支（`test-repo-git-exec`、`test-repo-registry`、`test-repo-sync`、`test-repo-events`、`test-repo-summary`、`test-repo-promotion`、`test-repo-edge`、`test-repo-noninvasive`）全部 exit 0；部署的 skill 文件有改，另跑 core 組的 `test-setup-onboarding`、`test-bootstrap`，都 exit 0。`git diff --numstat -- scripts/` 是 `70 0`，只有新增行。
    - 精煉：no-op，文件改動沒有可再精簡之處。
+   - 完成證據（review-1598853 修正）：✅ 2026-11-30。CHANGELOG 的 Compatibility and upgrade 加一項，寫明 `repo summarize --range A..B --type merge` 也把 head 當成 merge、context 與骨架取 `B^1..B`（TBD-2）。在修正後的工作區重跑 `pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`pnpm run release:docs-check` 與 CI repo 組 8 支，全部 exit 0；`git diff --numstat -- scripts/` 是 `17 0`，只有新增行。scripts 裡讀人看 `--pending` 輸出的只有 `test-repo-summary.sh` 本身，`test-repo-edge.sh`、`test-repo-noninvasive.sh` 只用 `--json`。
 
 ## 待確認事項
 
 | 編號 | 事項 | 狀態 | 影響 |
 |---|---|---|---|
 | TBD-1 | 已寫入的 merge 摘要可能含錯誤的「同範圍另含 #…」結尾（2026-11-30 實測 43 份提到只在膨脹部分出現的 issue 編號，是上限估計） | 不影響本次交付（2026-11-30）：追蹤：無。使用者同意的範圍不含重寫歷史摘要；錯誤只在摘要結尾的說明，決策欄位沒有受影響，之後要更正某一份時重送 payload，recall 會跟著更新 | 無 |
+| TBD-2 | review-1598853 SHOULD FIX 1（需決策）：`repo summarize --range A..B --type merge` 的 context 與骨架也改成 `B^1..B`，指定的 base 被忽略；head 是 root commit 時 git 報錯，而且已先寫入一列 range。覆蓋判定改動前就這樣解讀 merge 類型 | 已解決（2026-11-30 使用者選做法 (a)「CHANGELOG 補一句」）：接受「merge 類型表示 head 是 merge」的語意，CHANGELOG 寫明這條規則；不改程式 | AC-1、AC-4 |
+| TBD-3 | review-1598853 NICE TO HAVE 1：人看的 `--pending` 輸出印存下的 merge-base 到 head，統計卻是 head 的第一個父提交到 head 的數字 | 已解決（2026-11-30 使用者選修正）：merge 類型改印 context 實際用的範圍，JSON 的 `range.base_sha` 依規格維持存值 | AC-1 |
+| TBD-4 | review-1598853 NICE TO HAVE 2：AC-1 包含 `repo summarize --merge` 新建的骨架，測試只斷言 sync 建立的骨架 | 已解決（2026-11-30 使用者選修正）：補先 `--merge` 再 sync 的統計與去重斷言 | AC-1、AC-3 |
 
 ## Timeline
 
@@ -91,6 +100,7 @@
 | 2026-11-30 | 使用者核准 AC-1～4 |
 | 2026-11-30 | 步驟 1～3 完成：紅燈後以共用的 `contextBaseOf` 修正 merge 的 context 範圍，CI repo 組全綠 |
 | 2026-11-30 | 獨立審查 review-1598853：PASS，SHOULD FIX 1 項（需決策）、NICE TO HAVE 2 項待使用者決定 |
+| 2026-11-30 | 使用者對 review-1598853 的建議都照建議處理（結論記在 TBD-2～4）；修正後送增量覆審 |
 
 ---
 **建立日期**: 2026-11-30  

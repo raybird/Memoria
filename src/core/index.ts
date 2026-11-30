@@ -96,6 +96,7 @@ export {
     summarizeExplicitRange,
     summarizeMergeCommit,
     summarizeTag,
+    contextBaseOf,
     RELEASE_TAG_PATTERN
 } from './git/summary-pipeline.js'
 export {

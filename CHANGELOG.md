@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 
 ### Compatibility and upgrade
 - **Summaries already written are not corrected.** A merge summary enriched from the inflated context may end with a sentence naming other issues' commits; its decisions are unaffected. To correct one, resubmit its payload. Skeletons created before the upgrade keep their old counts in the text, while `--pending` rebuilds their context with the new range.
+- **`repo summarize --range A..B --type merge` follows the same rule.** A summary of type `merge` is read as "the head is a merge": its context and skeleton cover `B^1..B`, not `A..B`, which is how covered-skeleton dismissal already read it. Give a merge commit as the head, or summarize the range with another type.
 
 ## [1.41.1] - 2026-11-27
 

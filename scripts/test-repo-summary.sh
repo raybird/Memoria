@@ -406,6 +406,23 @@ assert_eq "AC-3 stored base is still the merge-base" \
     "$(git -C "$MCTX" merge-base "$M1^1" "$M1^2")"
 assert_eq "AC-3 --merge after sync returns the same summary" \
     "$(json_get "$("$CLI" repo summarize "$MCTX_ID" --merge "$M1" --json)" "d.data.created + ':' + d.data.summaries[0].id")" "0:$M1_ID"
+assert_eq "AC-1 human --pending prints the range its counts come from" \
+    "$("$CLI" repo summarize "$MCTX_ID" --pending --limit 100 | grep -F -- "- $M1_ID [merge]" | grep -o '[^ ]*\.\.[^ ]*')" "${M1:0:8}^1..${M1:0:8}"
+
+# AC-1 via `--merge` before sync: the skeleton it creates counts the same way.
+git -C "$MCTX" switch -q -c feat3
+mctx_commit feat3-1
+git -C "$MCTX" switch -q main
+mctx_commit tgt-5
+git -C "$MCTX" "${GIT_ID[@]}" merge -q --no-ff -m "Merge branch 'feat3'" feat3
+M3=$(git -C "$MCTX" rev-parse HEAD)
+M3_FIRST=$("$CLI" repo summarize "$MCTX_ID" --merge "$M3" --json)
+assert_eq "AC-1 --merge skeleton counts only what the merge brought in" \
+    "$(json_get "$M3_FIRST" "d.data.created + ' ' + d.data.summaries[0].summary.match(/^\\d+ commit\\(s\\), \\d+ file\\(s\\) changed \\(\\+\\d+\\/-\\d+\\)/)[0]")" \
+    "1 2 commit(s), 1 file(s) changed (+40/-0)"
+"$CLI" repo sync "$MCTX_ID" >/dev/null
+assert_eq "AC-3 sync after --merge adds no second summary" \
+    "$(db_get "SELECT COUNT(*) FROM git_summary_ranges WHERE repository_id = '$MCTX_ID' AND summary_type = 'merge' AND head_sha = '$M3'")" "1"
 
 # AC-2: the branch merges main back in midway, then main moves on again before the merge.
 git -C "$MCTX" switch -q -c feat2

@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs/promises'
 import type { Command } from 'commander'
-import type { MemoriaCore, GitSummaryType } from '../../core/index.js'
+import { contextBaseOf, type MemoriaCore, type GitSummaryType } from '../../core/index.js'
 
 async function readJsonPayload(file?: string): Promise<unknown> {
     if (file && file !== '-') {
@@ -14,6 +14,11 @@ async function readJsonPayload(file?: string): Promise<unknown> {
 
 function shortSha(sha?: string): string {
     return sha ? sha.slice(0, 8) : '-'
+}
+
+/** shortSha for a revision that may carry a suffix, such as a merge's `<sha>^1` context base. */
+function shortRev(rev: string | null | undefined): string {
+    return rev ? rev.replace(/^[0-9a-f]{40}/, (sha) => sha.slice(0, 8)) : '-'
 }
 
 /** Shared by the numeric flags on this command (`--history-limit`, `--limit`). */
@@ -219,7 +224,7 @@ export function registerRepoCommand(program: Command, core: MemoriaCore): void {
                     const requests = result.data?.requests ?? []
                     console.log(`📝 Pending summaries: ${requests.length}`)
                     for (const request of requests) {
-                        console.log(`- ${request.summary_id} [${request.summary_type}] ${shortSha(request.range.base_sha)}..${shortSha(request.range.head_sha)} | files=${request.context.diffstat.files} (+${request.context.diffstat.additions}/-${request.context.diffstat.deletions})`)
+                        console.log(`- ${request.summary_id} [${request.summary_type}] ${shortRev(contextBaseOf(request.summary_type, request.range.base_sha ?? null, request.range.head_sha))}..${shortSha(request.range.head_sha)} | files=${request.context.diffstat.files} (+${request.context.diffstat.additions}/-${request.context.diffstat.deletions})`)
                     }
                     if (requests.length > 0) {
                         if (!options.withDiff) console.log('提示: context 不含 diff，需要完整 diff 請加 --with-diff')
