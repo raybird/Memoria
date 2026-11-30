@@ -447,6 +447,35 @@ assert_eq "AC-2 changed files are the branch's files only" \
 assert_eq "AC-2 skeleton counts only what the merge brought in" \
     "$(db_get "SELECT summary FROM git_summaries WHERE id = '$M2_ID'" | grep -o '^[0-9]* commit(s), [0-9]* file(s) changed (+[0-9]*/-[0-9]*)')" "4 commit(s), 2 file(s) changed (+80/-0)"
 
+echo "[repo-summary] human --pending shortens SHA-256 ids too (issue-44)"
+S256="$TMP_DIR/s256"
+git init -q -b main --object-format=sha256 "$S256"
+s256_commit() { # $1=file and subject
+    seq 1 40 > "$S256/$1.txt"
+    git -C "$S256" add . && git -C "$S256" "${GIT_ID[@]}" commit -q -m "$1"
+}
+s256_commit base
+"$CLI" repo add "$S256" --json >/dev/null
+S256_ID=$("$CLI" repo list --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).data.find((r)=>r.repository.name==='s256').repository.id)")
+"$CLI" repo sync "$S256_ID" >/dev/null
+s256_commit one
+s256_commit two
+git -C "$S256" switch -q -c side
+s256_commit side
+git -C "$S256" switch -q main
+git -C "$S256" "${GIT_ID[@]}" merge -q --no-ff -m "Merge branch 'side'" side
+S256_MERGE=$(git -C "$S256" rev-parse HEAD)
+"$CLI" repo sync "$S256_ID" >/dev/null
+S256_PENDING=$("$CLI" repo summarize "$S256_ID" --pending --limit 100)
+assert_eq "SHA-256 merge prints its 8-character context range" \
+    "$(printf '%s\n' "$S256_PENDING" | grep -F '[merge]' | grep -o '[^ ]*\.\.[^ ]*')" "${S256_MERGE:0:8}^1..${S256_MERGE:0:8}"
+# A commit range's ends depend on commits made within one second (see newest_range), so only the
+# shape is pinned: every printed range is 8-character ids, a merge's base carrying its ^1.
+assert_eq "SHA-256 fixture has a pending commit range to check" \
+    "$(printf '%s\n' "$S256_PENDING" | grep -cF '[commit_range]' | sed 's/^[1-9][0-9]*$/yes/')" "yes"
+assert_eq "SHA-256 every pending range prints 8-character ids" \
+    "$(printf '%s\n' "$S256_PENDING" | grep -F -- '- sum_' | grep -o '[^ ]*\.\.[^ ]*' | grep -cvE '^[0-9a-f]{8}(\^1)?\.\.[0-9a-f]{8}$')" "0"
+
 echo "[repo-summary] non-invasive"
 STATUS_OUT="$(git -C "$REPO" status --porcelain)"
 if [ -n "$STATUS_OUT" ]; then echo "  ✗ repo has unexpected changes:"; echo "$STATUS_OUT"; exit 1; fi

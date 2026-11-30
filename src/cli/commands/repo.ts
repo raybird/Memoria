@@ -16,9 +16,10 @@ function shortSha(sha?: string): string {
     return sha ? sha.slice(0, 8) : '-'
 }
 
-/** shortSha for a revision that may carry a suffix, such as a merge's `<sha>^1` context base. */
+/** shortSha for a revision that may carry a suffix, such as a merge's `<sha>^1` context base.
+ *  The hex run is matched whole, so a SHA-256 repository's 64-character ids shorten the same way. */
 function shortRev(rev: string | null | undefined): string {
-    return rev ? rev.replace(/^[0-9a-f]{40}/, (sha) => sha.slice(0, 8)) : '-'
+    return rev ? rev.replace(/^[0-9a-f]+/, (sha) => sha.slice(0, 8)) : '-'
 }
 
 /** Shared by the numeric flags on this command (`--history-limit`, `--limit`). */

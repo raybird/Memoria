@@ -77,6 +77,7 @@
      - TBD-4（先 `--merge` 的骨架）：`scripts/test-repo-summary.sh` 加一個 merge（分支 `feat3`，main 之後有 `tgt-5`），sync 之前先 `repo summarize --merge`，斷言建立 1 份、骨架是 `2 commit(s), 1 file(s) changed (+40/-0)`，之後 sync 不產生第二份。以 `bbee13a` 的 src 失敗，骨架是 `3 commit(s), 2 file(s) changed (+80/-0)`；`1598853` 起通過，所以這條是補持久的證據，不是新的行為。
      - 紅燈都用 `assert_eq` 改成不中止的副本 `scripts/zz-red44b.sh` 取得，跑完即刪除；換 src 時以 `git stash push -- src` 收起改動、需要時 `git checkout bbee13a -- src`，跑完還原再 build。`1598853` 的 src 只有人看輸出那一條失敗，其餘都通過。
      - 精煉：`shortRev` 只服務這一行，沒有可以再簡化的地方。
+   - 完成證據（review-3fb8be3 修正）：✅ 2026-11-30。TBD-5：`shortRev` 的正規式從固定 40 碼改成比對開頭整段十六進位字元，SHA-256 repo 的 64 碼 id 也縮成 8 碼。`scripts/test-repo-summary.sh` 加一個 `git init --object-format=sha256` 的 fixture（一個 merge 與一段 commit range），斷言 merge 印 `{head 8 碼}^1..{head 8 碼}`、fixture 有 pending 的 commit range、每一行範圍都是 8 碼（merge 的起點帶 `^1`）。commit range 的兩端取決於同一秒內建立的提交（見測試的 `newest_range` 註解），所以這條只固定格式。以 `3fb8be3` 的 src 跑不中止的副本 `scripts/zz-red44c.sh`（跑完即刪除）：merge 那條失敗，印出 `{32 碼}^1..{8 碼}`，格式那條有 2 行不符；其餘都通過。修正後 `bash scripts/test-repo-summary.sh` exit 0；`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`pnpm run release:docs-check` 與 CI repo 組 8 支全部 exit 0；`git diff --numstat 3fb8be3 -- scripts/` 是 `29 0`，只有新增行。
 3. ✅ **文件與回歸** — REFERENCE、architecture.md、CHANGELOG；跑 CI 的 repo 組。相依：步驟 2。對應 AC-3、AC-4。
    - 完成判準：repo 組 8 支全綠，`pnpm run check`、build、`node dist/cli.mjs --help`、`pnpm run release:docs-check` 通過；測試檔的改動只有新增行。
    - 完成證據：✅ 2026-11-30。`skills/memoria-memory-sync/deployed/DEPLOYED_REFERENCE.md` 的其他 issue 規則改成只看這次合併或發版帶進的提交，並寫明 merge 的 context 是 `<merge>^1..<merge>`；`docs/agents/architecture.md` 的 repo 段補上 `contextBaseOf` 與存下的 base 為何不變；`CHANGELOG.md` `[Unreleased]` 加 Fixed 一項，Compatibility and upgrade 寫明已寫入的摘要與升級前的骨架文字不會自動更正。`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`bash -n scripts/test-repo-summary.sh`、`pnpm run release:docs-check` 都通過。CI repo 組 8 支（`test-repo-git-exec`、`test-repo-registry`、`test-repo-sync`、`test-repo-events`、`test-repo-summary`、`test-repo-promotion`、`test-repo-edge`、`test-repo-noninvasive`）全部 exit 0；部署的 skill 文件有改，另跑 core 組的 `test-setup-onboarding`、`test-bootstrap`，都 exit 0。`git diff --numstat -- scripts/` 是 `70 0`，只有新增行。
@@ -91,6 +92,7 @@
 | TBD-2 | review-1598853 SHOULD FIX 1（需決策）：`repo summarize --range A..B --type merge` 的 context 與骨架也改成 `B^1..B`，指定的 base 被忽略；head 是 root commit 時 git 報錯，而且已先寫入一列 range。覆蓋判定改動前就這樣解讀 merge 類型 | 已解決（2026-11-30 使用者選做法 (a)「CHANGELOG 補一句」）：接受「merge 類型表示 head 是 merge」的語意，CHANGELOG 寫明這條規則；不改程式 | AC-1、AC-4 |
 | TBD-3 | review-1598853 NICE TO HAVE 1：人看的 `--pending` 輸出印存下的 merge-base 到 head，統計卻是 head 的第一個父提交到 head 的數字 | 已解決（2026-11-30 使用者選修正）：merge 類型改印 context 實際用的範圍，JSON 的 `range.base_sha` 依規格維持存值 | AC-1 |
 | TBD-4 | review-1598853 NICE TO HAVE 2：AC-1 包含 `repo summarize --merge` 新建的骨架，測試只斷言 sync 建立的骨架 | 已解決（2026-11-30 使用者選修正）：補先 `--merge` 再 sync 的統計與去重斷言 | AC-1、AC-3 |
+| TBD-5 | review-3fb8be3 SHOULD FIX 1：`shortRev` 寫死 SHA-1 的 40 碼，SHA-256 repo 的人看 `--pending` 輸出會印出被截壞的 id，連 commit range 都和改動前不同 | 已解決（2026-11-30 使用者選修正）：正規式改成不限長度，補 SHA-256 fixture 的斷言 | AC-1、AC-3 |
 
 ## Timeline
 
@@ -102,6 +104,7 @@
 | 2026-11-30 | 獨立審查 review-1598853：PASS，SHOULD FIX 1 項（需決策）、NICE TO HAVE 2 項待使用者決定 |
 | 2026-11-30 | 使用者對 review-1598853 的建議都照建議處理（結論記在 TBD-2～4）；修正後送增量覆審 |
 | 2026-11-30 | 增量覆審 review-3fb8be3：PASS，SHOULD FIX 1 項待使用者決定 |
+| 2026-11-30 | 使用者對 review-3fb8be3 的建議選修正（結論記在 TBD-5）；修正後送增量覆審 |
 
 ---
 **建立日期**: 2026-11-30  
