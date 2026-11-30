@@ -17,6 +17,10 @@
 - 不改存下來的 `base_sha`、`range_fingerprint` 與 recall 命中的 `hit.source.base_sha`。fingerprint 改變會讓同一個 merge 產生第二份摘要（[issue-20](../issue-20/README.md)，project.md 地雷 M-2）。
 - 不重寫歷史摘要。可能受影響的 43 份多半只多一句結尾，決策沒有被污染，逐份重查的成本不值得，列為已知限制。2026-11-30 本機沒有 pending 的 merge 骨架，不需要處理舊骨架的文字。
 
+## 現況
+
+**現行 review**: review-1598853.md
+
 ## 涉及檔案
 
 - `src/core/git/summary-pipeline.ts` - merge 的 context 範圍：新骨架（`createRangeSummary`）與覆蓋判定（`dismissCoveredCommitRanges`）共用同一個 helper，範圍規則只定義一次
@@ -86,6 +90,7 @@
 | 2026-11-30 | 補寫下游 merge 摘要時發現 context 膨脹；實測 422 份 merge 摘要有 254 份受影響。使用者同意修正範圍，建立本 issue，驗收條件待核准 |
 | 2026-11-30 | 使用者核准 AC-1～4 |
 | 2026-11-30 | 步驟 1～3 完成：紅燈後以共用的 `contextBaseOf` 修正 merge 的 context 範圍，CI repo 組全綠 |
+| 2026-11-30 | 獨立審查 review-1598853：PASS，SHOULD FIX 1 項（需決策）、NICE TO HAVE 2 項待使用者決定 |
 
 ---
 **建立日期**: 2026-11-30  
