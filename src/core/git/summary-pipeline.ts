@@ -64,6 +64,14 @@ async function mergeBase(root: string, a: string, b: string): Promise<string | n
     }
 }
 
+/** Where a summary's context starts. A merge stores the merge-base of its parents as its base —
+ *  the base is part of range_fingerprint, so it stays (issue-20) — but base..merge also holds what
+ *  the target branch did while the branch was out. Only <merge>^1..<merge> is what the merge
+ *  brought in, so that is all its context, skeleton and coverage count (issue-44). */
+export function contextBaseOf(summaryType: GitSummaryType, baseSha: string | null, headSha: string): string | null {
+    return summaryType === 'merge' ? `${headSha}^1` : baseSha
+}
+
 type CreateSummaryArgs = {
     input: SummaryPipelineInput
     summaryType: GitSummaryType
@@ -88,7 +96,8 @@ async function createRangeSummary(args: CreateSummaryArgs): Promise<{ summary: G
         tagName: args.tagName
     })
     const context = await buildRangeContext(
-        input.repositoryRoot, args.baseSha, args.headSha, input.gitConfig, args.explicitCommits
+        input.repositoryRoot, contextBaseOf(args.summaryType, args.baseSha, args.headSha), args.headSha,
+        input.gitConfig, args.explicitCommits
     )
     const content = generateDeterministicSummary({
         summaryType: args.summaryType,
@@ -182,11 +191,9 @@ export async function dismissCoveredCommitRanges(
 
     const covered = new Set<string>()
     for (const milestone of listEnrichedMilestoneRanges(dbPath, repositoryId)) {
-        // A merge's stored base is the merge-base, so base..head also holds what the target branch
-        // did meanwhile. Only the commits this merge brought in are told by its summary.
-        const range = milestone.summary_type === 'merge'
-            ? `${milestone.head_sha}^1..${milestone.head_sha}`
-            : milestone.base_sha ? `${milestone.base_sha}..${milestone.head_sha}` : milestone.head_sha
+        // Only the commits a milestone's summary tells count as covered (contextBaseOf).
+        const base = contextBaseOf(milestone.summary_type, milestone.base_sha, milestone.head_sha)
+        const range = base ? `${base}..${milestone.head_sha}` : milestone.head_sha
         // A range rewritten out of history simply covers nothing.
         const out = await runGit(repositoryRoot, ['rev-list', range]).catch(() => null)
         for (const sha of out?.stdout.split('\n') ?? []) if (sha) covered.add(sha)

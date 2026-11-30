@@ -92,6 +92,7 @@ import {
     summarizeTag,
     RELEASE_TAG_PATTERN,
     dismissCoveredCommitRanges,
+    contextBaseOf,
     type SummaryPipelineInput
 } from './git/summary-pipeline.js'
 import { recallVector, rrfFuse } from './recall-vector.js'
@@ -1405,7 +1406,9 @@ export class MemoriaCore {
             for (const summary of pending) {
                 if (!summary.range) continue
                 const context = await buildRangeContext(
-                    input.repositoryRoot, summary.range.base_sha ?? null, summary.range.head_sha, input.gitConfig,
+                    input.repositoryRoot,
+                    contextBaseOf(summary.summary_type, summary.range.base_sha ?? null, summary.range.head_sha),
+                    summary.range.head_sha, input.gitConfig,
                     undefined, { includeDiff: options.includeDiff ?? false }
                 ).catch(() => null)
                 if (!context) continue // range objects gone (rewritten history) — skip, stays pending

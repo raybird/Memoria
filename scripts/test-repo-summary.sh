@@ -360,6 +360,76 @@ assert_eq "an enriched range is left alone" "$(status_of "$OUTSIDE_ID")" "enrich
 "$CLI" repo summarize "$COV_ID" --submit "$INSIDE_ID" --file "$TMP_DIR/payload.json" --json >/dev/null
 assert_eq "a dismissed skeleton can still be written back" "$(status_of "$INSIDE_ID")" "enriched"
 
+echo "[repo-summary] merge context holds only what the merge brought in (issue-44)"
+MCTX="$TMP_DIR/mctx"
+git init -q -b main "$MCTX"
+seq 1 30 > "$MCTX/base.txt"
+git -C "$MCTX" add . && git -C "$MCTX" "${GIT_ID[@]}" commit -q -m "base"
+"$CLI" repo add "$MCTX" --json >/dev/null
+MCTX_ID=$("$CLI" repo list --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).data.find((r)=>r.repository.name==='mctx').repository.id)")
+mctx_commit() { # $1=file and subject — one 40-line file per commit
+    seq 1 40 > "$MCTX/$1.txt"
+    git -C "$MCTX" add . && git -C "$MCTX" "${GIT_ID[@]}" commit -q -m "$1"
+}
+mctx_merge_id() {
+    db_get "SELECT s.id FROM git_summaries s JOIN git_summary_ranges r ON r.id = s.summary_range_id WHERE r.repository_id = '$MCTX_ID' AND r.summary_type = 'merge' AND r.head_sha = '$1'"
+}
+# ctx_of <summary id> <js expr over r = that pending request>
+ctx_of() {
+    node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8')); const r=d.data.requests.find((x)=>x.summary_id===process.argv[1]); process.stdout.write(String(r ? ($2) : 'missing'))" "$1"
+}
+
+# AC-1: main moves on after the branch is cut; the merge brings in feat-1 alone.
+git -C "$MCTX" switch -q -c feat
+mctx_commit feat-1
+git -C "$MCTX" switch -q main
+mctx_commit tgt-1
+mctx_commit tgt-2
+git -C "$MCTX" "${GIT_ID[@]}" merge -q --no-ff -m "Merge branch 'feat'" feat
+M1=$(git -C "$MCTX" rev-parse HEAD)
+"$CLI" repo sync "$MCTX_ID" >/dev/null
+M1_ID=$(mctx_merge_id "$M1")
+M1_PENDING=$("$CLI" repo summarize "$MCTX_ID" --pending --limit 100 --json)
+M1_DIFF=$("$CLI" repo summarize "$MCTX_ID" --pending --limit 100 --with-diff --json)
+assert_eq "AC-1 context commits are the merge and feat-1" \
+    "$(printf '%s' "$M1_PENDING" | ctx_of "$M1_ID" "r.context.commits.map((c)=>c.subject).sort().join(',')")" "Merge branch 'feat',feat-1"
+assert_eq "AC-1 changed files are feat-1 only" \
+    "$(printf '%s' "$M1_PENDING" | ctx_of "$M1_ID" "r.context.changed_files.map((f)=>f.path).join(',')")" "feat-1.txt"
+assert_eq "AC-1 diffstat counts feat-1 only" \
+    "$(printf '%s' "$M1_PENDING" | ctx_of "$M1_ID" "[r.context.diffstat.files,r.context.diffstat.additions,r.context.diffstat.deletions].join('/')")" "1/40/0"
+assert_eq "AC-1 diff touches feat-1 and no target-branch file" \
+    "$(printf '%s' "$M1_DIFF" | ctx_of "$M1_ID" "/feat-1\.txt/.test(r.context.diff ?? '') && !/tgt-/.test(r.context.diff ?? '')")" "true"
+assert_eq "AC-1 skeleton counts only what the merge brought in" \
+    "$(db_get "SELECT summary FROM git_summaries WHERE id = '$M1_ID'" | grep -o '^[0-9]* commit(s), [0-9]* file(s) changed (+[0-9]*/-[0-9]*)')" "2 commit(s), 1 file(s) changed (+40/-0)"
+assert_eq "AC-3 stored base is still the merge-base" \
+    "$(db_get "SELECT r.base_sha FROM git_summaries s JOIN git_summary_ranges r ON r.id = s.summary_range_id WHERE s.id = '$M1_ID'")" \
+    "$(git -C "$MCTX" merge-base "$M1^1" "$M1^2")"
+assert_eq "AC-3 --merge after sync returns the same summary" \
+    "$(json_get "$("$CLI" repo summarize "$MCTX_ID" --merge "$M1" --json)" "d.data.created + ':' + d.data.summaries[0].id")" "0:$M1_ID"
+
+# AC-2: the branch merges main back in midway, then main moves on again before the merge.
+git -C "$MCTX" switch -q -c feat2
+mctx_commit feat2-a
+git -C "$MCTX" switch -q main
+mctx_commit tgt-3
+git -C "$MCTX" switch -q feat2
+git -C "$MCTX" "${GIT_ID[@]}" merge -q --no-ff -m "Merge branch 'main' into feat2" main
+mctx_commit feat2-b
+git -C "$MCTX" switch -q main
+mctx_commit tgt-4
+git -C "$MCTX" "${GIT_ID[@]}" merge -q --no-ff -m "Merge branch 'feat2'" feat2
+M2=$(git -C "$MCTX" rev-parse HEAD)
+"$CLI" repo sync "$MCTX_ID" >/dev/null
+M2_ID=$(mctx_merge_id "$M2")
+M2_PENDING=$("$CLI" repo summarize "$MCTX_ID" --pending --limit 100 --json)
+assert_eq "AC-2 context commits are the branch's own work and its back-merge" \
+    "$(printf '%s' "$M2_PENDING" | ctx_of "$M2_ID" "r.context.commits.map((c)=>c.subject).sort().join(',')")" \
+    "Merge branch 'feat2',Merge branch 'main' into feat2,feat2-a,feat2-b"
+assert_eq "AC-2 changed files are the branch's files only" \
+    "$(printf '%s' "$M2_PENDING" | ctx_of "$M2_ID" "r.context.changed_files.map((f)=>f.path).sort().join(',')")" "feat2-a.txt,feat2-b.txt"
+assert_eq "AC-2 skeleton counts only what the merge brought in" \
+    "$(db_get "SELECT summary FROM git_summaries WHERE id = '$M2_ID'" | grep -o '^[0-9]* commit(s), [0-9]* file(s) changed (+[0-9]*/-[0-9]*)')" "4 commit(s), 2 file(s) changed (+80/-0)"
+
 echo "[repo-summary] non-invasive"
 STATUS_OUT="$(git -C "$REPO" status --porcelain)"
 if [ -n "$STATUS_OUT" ]; then echo "  ✗ repo has unexpected changes:"; echo "$STATUS_OUT"; exit 1; fi
