@@ -20,13 +20,19 @@
   - `SQLITE_BUSY` 判斷 8 處，看的是錯誤的哪個欄位。
   - `@name` 具名參數與 `run()` 回傳的 `.changes`。
   - `Database.Database` 型別引用。
-  - 測試腳本與 driver 的 15 處載入。
+  - 測試腳本與 driver 的載入點。
 - 相依：無
 - 驗收編號：支援 SCN-001（決定 Task 1.2 的探測項目）
 - 完成判準：清冊裡每一種用法都有對應寫法，或標成要由 Task 1.2 實測的缺口；附可重跑的盤點命令，重跑的處數和清冊一致。
 - 驗證：文件類等價證據：盤點命令與輸出。不改變可觀察行為，不需要紅燈。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04）：[technical-analysis.md 第六節](./technical-analysis.md)。每列附盤點命令，以 `76cf7e0` 為準。與原盤點不同的地方有四項：
+  - `SQLITE_BUSY` 依錯誤碼分支是 0 處，原本的 8 處都是註解與常數。
+  - 測試腳本是 21 支、64 行，不是 15 處。
+  - Memoria 沒有啟用 WAL。
+  - 新增要探測的項目：`changes` 的型別，以及唯讀開啟 libSQL 向量庫。
+  
+  巢狀交易用 [`probe/nest-hook.mjs`](./probe/nest-hook.mjs) 在 CI 五組 32 支腳本下做執行期偵測：32 支全部通過，3588 次交易呼叫中巢狀 0 次，27 個交易函式全部被走到。反向自檢在交易裡呼叫交易函式，記錄為 `NESTED`。
 
 ### Task 1.2 — 可重跑的相容性探測腳本與報告
 - 產出與範圍：`docs/issues/issue-46/probe/` 放探測腳本（只用 `node:sqlite` 與 Node 內建模組，不 import `src/`）與輸出紀錄。每一項印出 PASS 或 FAIL：
@@ -35,10 +41,10 @@
   3. `busy_timeout = 5000` 加 `BEGIN IMMEDIATE`，兩個程序競爭時第二個會等待，等不到才收到 busy 錯誤。
   4. null-prototype row 經 `zod` 解析、`JSON.stringify` 與 `stableStringify` 後的結果和一般物件相同。
   5. 由 v1.41.x（better-sqlite3）建立的 `sessions.db` 可以直接開啟並讀寫。
-  6. busy 錯誤的辨識欄位，供 Task 2.2 使用。
+  6. `run().changes` 的型別：number 或 bigint。bigint 會讓 `=== 1` 恆為假。
   7. `@name` 具名參數的綁定。
   8. `readOnly` 加上檔案存在檢查，取代 `fileMustExist`。
-  9. Task 1.1 標出的其他缺口，例如 savepoint。
+  9. 以 `readOnly` 開啟 libSQL 建立的向量庫（用副本），`COUNT(*) ... NOT INDEXED` 的結果和 better-sqlite3 相同；預設 journal 模式和 better-sqlite3 相同。savepoint 不需要探測：Task 1.1 實測沒有巢狀交易。
   10. `ExperimentalWarning`：在 esbuild 打包後的 ESM 入口，能不能在 `node:sqlite` 載入前只抑制 SQLite 的警告，其他警告照常輸出。另記警告文字與 Node 版本的對應。
   - Node 24 本機沒有，能取得就實測，否則列為限制。
 - 相依：Task 1.1
@@ -74,15 +80,15 @@
 - 狀態：📝 待實作
 - 證據：
 
-### Task 2.2 — `runTransaction` 與 busy 錯誤判斷收斂
+### Task 2.2 — `runTransaction` 收斂交易呼叫
 - 產出與範圍：
   - 在 `connection.ts` 新增 `runTransaction(db, mode, fn)`，`mode` 為 `deferred` 或 `immediate`。巢狀呼叫的行為依 Task 1.1 的清冊保留。
   - 27 處 `.transaction()` 改用它。
-  - 8 處 `SQLITE_BUSY` 判斷改用一個 `isBusyError(err)`。
+  - 連線已在交易中時，`runTransaction` 拋出明確錯誤。Task 1.1 實測沒有巢狀交易，這個檢查讓測試沒走到的路徑在 Phase 2 就現形。
 - 相依：Task 2.1
 - 驗收編號：支援 SCN-002
-- 完成判準：`src/` 沒有 `.transaction(` 與 `SQLITE_BUSY` 字面判斷殘留在薄層以外；同一組檢查全綠，含 `test-repo-sync.sh` 的跨程序租約與 `daily-race-driver.mts` 的併發測試。
-- 驗證：不改變可觀察行為，用前後同組綠燈作等價證據。`tests/` 另加 `runTransaction` 的單元測試：錯誤時 rollback、immediate 模式，Phase 3 換驅動時沿用。
+- 完成判準：`src/` 在薄層以外沒有 `.transaction(`；同一組檢查全綠，含 `test-repo-sync.sh` 的跨程序租約與 `daily-race-driver.mts` 的併發測試。
+- 驗證：不改變可觀察行為，用前後同組綠燈作等價證據。`tests/` 另加 `runTransaction` 的單元測試：錯誤時 rollback、immediate 模式、巢狀呼叫拋錯，Phase 3 換驅動時沿用。巢狀拋錯是新增的防線，先紅後綠。
 - 狀態：📝 待實作
 - 證據：
 
@@ -93,7 +99,7 @@
   - 連線狀態改看 `isOpen`。
   - `fileMustExist` 改成開啟前檢查檔案存在。
   - `runTransaction` 改以 `BEGIN` 或 `BEGIN IMMEDIATE` 加 `COMMIT`／`ROLLBACK` 實作，巢狀呼叫依 Task 1.2 的結論處理。
-  - `isBusyError` 改看 Task 1.2 確認的欄位。
+  - `run().changes` 依 Task 1.2 第 6 項，必要時轉成 number。
   - `scripts/build.mjs` 拿掉 `external: ['better-sqlite3']`。
 - 相依：Task 2.2
 - 驗收編號：支援 SCN-002
@@ -118,7 +124,7 @@
 - 證據：
 
 ### Task 3.3 — 測試腳本與 driver 改用 `node:sqlite`
-- 產出與範圍：`scripts/test-*.sh` 與 `scripts/*-driver.mts` 裡 15 處直接載入 `better-sqlite3` 的檢查段，改用 `node:sqlite`，可以抽成共用 helper。
+- 產出與範圍：21 支測試腳本與 driver 裡載入 `better-sqlite3` 的 64 行（清冊見 technical-analysis.md 第六節，含 `$BSQ` 路徑變數），改用 `node:sqlite`，可以抽成共用 helper。
 - 相依：Task 3.1
 - 驗收編號：支援 SCN-002
 - 完成判準：`grep -rn better-sqlite3 scripts/` 只剩發行與打包相關的說明。每支被改的腳本在新驅動下通過；每支抽一條改過的斷言故意改壞，確認仍會失敗。

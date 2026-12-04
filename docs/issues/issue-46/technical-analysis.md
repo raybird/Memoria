@@ -77,3 +77,53 @@
 | 測試腳本引用 | 20+ 處 `require` | 更正為 15 處載入（23 支腳本提到 `better-sqlite3`），已改第三節 |
 | Docker 映像 | 需搬運 native module | repo 根目錄的 `Dockerfile` 以 `node:22-slim` 為基底、`pnpm install` 時編譯 `better-sqlite3`；已列入 README 涉及檔案 |
 | `SPEC.md` 跨進程陳述 | §119 過時 | 正確：`SPEC.md:119` 原寫 cross-process concurrency is a documented v1 limitation，已依 TBD-3 另行修正 |
+
+## 六、`better-sqlite3` API 用法清冊（Task 1.1，2026-12-04）
+
+盤點範圍為 `src/`、`scripts/`、`skills/memoria-memory-sync/scripts/`，命令在 repo 根目錄執行，結果以 `76cf7e0` 為準。「對應」一欄是 `node:sqlite`（`DatabaseSync`）的寫法；標「探測」的由 Task 1.2 實測。
+
+### 產品程式（`src/`）
+
+| 用法 | 處數與位置 | 對應 | 盤點命令 |
+| --- | --- | --- | --- |
+| 建構連線 | 3 處：`connection.ts:38`（連線池）、`schema.ts:574`（`initDatabase`，用完即關）、`verify.ts:49`（完整性檢查，刻意不進連線池） | `new DatabaseSync(path, { readOnly, timeout })`；`timeout` 就是 busy_timeout（探測） | `grep -rnF "new Database(" src` |
+| `readonly` 選項 | 30 處 `withDb(..., { readonly: true })`，另有 `verify.ts:49` 直接建構 | 選項名改為 `readOnly` | `grep -rn "readonly: true" src` |
+| `fileMustExist` | 5 處：`memory-browser.ts:31/84/127`、`verify.ts:49/115`，經 `connection.ts:38` 傳給驅動 | 沒有對應選項；唯讀開啟不存在的檔會失敗，但錯誤訊息不同。開啟前先檢查檔案存在（探測） | `grep -rnF fileMustExist src` |
+| `db.open`（連線是否開著） | 1 處：`connection.ts:36` 的 `!db.open` | `node:sqlite` 的 `open` 是方法、恆為真，照搬會讓連線池永遠不重開已關閉的連線；改看 `isOpen` | `grep -rnF "db.open" src` |
+| `db.close()` | `schema.ts:1014`、`verify.ts`，以及 `closeAllConnections()`（`serve`、`setup --serve` 關機時呼叫） | 相同 | `grep -rnF ".close()" src/core` |
+| `.transaction(fn)()` | 27 處，分布在 10 個檔：`git-summary` 7、`prune-export` 4、`git-repo` 3、`git-scan` 3、`recall` 3、`git-promote` 2、`memory-note` 2、`git-sync-lease` 1、`telemetry` 1、`schema` 1 | 沒有交易包裝；以 `BEGIN`／`COMMIT`／`ROLLBACK` 自行實作（Task 2.2 的 `runTransaction`） | `grep -rcF ".transaction(" src` |
+| `.immediate()` | 2 處：`git-sync-lease.ts:57`（取租約）、`git-promote.ts:229`（`updatePromotedSummary`，先讀後寫） | `BEGIN IMMEDIATE`；雙程序競爭行為要探測 | `grep -rnF ".immediate(" src` |
+| 巢狀交易（交易裡再呼叫交易函式） | 0 次，見下方「巢狀交易的執行期偵測」 | better-sqlite3 會改用 savepoint；`node:sqlite` 在交易中再 `BEGIN` 會直接報錯，不會靜默出錯 | 執行期偵測 |
+| `SQLITE_BUSY` 判斷 | 0 處。原盤點的 8 處都是註解與常數 `SQLITE_BUSY_TIMEOUT_MS`，沒有程式依錯誤碼分支；租約忙碌（`repository_sync_busy`）靠 `git_sync_leases` 表輪詢，不靠驅動錯誤 | 不需要對應；Task 2.2 的 `isBusyError` 取消 | `grep -rnF SQLITE_BUSY src`；`grep -rnE "\.code ?===" src` |
+| `run().changes` | 12 處，分布在 `git-promote`、`git-scan`、`git-sync-lease`、`git-repo`、`memory-attributes`、`telemetry`、`prune-export`；用 `=== 0`、`=== 1`、`> 0` 與 `+=` | `run()` 同樣回傳 `{ changes, lastInsertRowid }`；預設是 number 還是 bigint 要探測，bigint 會讓 `=== 1` 恆為假 | `grep -rnF ".changes" src` |
+| `@name` 具名參數 | 3 個檔：`memory-attributes.ts`（9 處）、`recall.ts`（2 處）、`brief.ts`（1 處），以不帶前綴的物件鍵綁定 | 預設允許不帶前綴的鍵（`allowBareNamedParameters`），要探測 | `grep -rnoE "@[a-z_]+" src/core/db` |
+| `PRAGMA` | 全部經 `prepare(...).all()`：`table_info`（schema 遷移、verify）、`quick_check`（verify）；沒有 `db.pragma()`，沒有設定 `journal_mode` | 相同 | `grep -rn PRAGMA src` |
+| journal 模式 | 沒有設定，沿用 SQLite 預設（rollback journal）；Memoria 不使用 WAL | 預設相同，要探測；WAL 依 SCN-001 另行確認可用 | `grep -rn journal_mode src` |
+| 型別引用 | 12 個檔 import `better-sqlite3`：3 個建構連線（`connection`、`schema`、`verify`）、9 個只用 `Database.Database` 型別 | 改指內部 `DbConnection` 型別（Task 2.1） | `grep -rlF "from 'better-sqlite3'" src` |
+| `pluck`、`raw`、`iterate`、`expand`、`safeIntegers`、`function`、`aggregate`、`backup`、`serialize`、`loadExtension`、`inTransaction` | 0 處 | 不需要對應 | `grep -rnF -e ".pluck(" -e ".raw(" -e ".iterate(" src` 等 |
+| 讀 libSQL 向量庫 | `recall-vector.ts:141`：以 `withDb(filePath, { readonly: true })` 開啟 `LIBSQL_URL` 指向的 libSQL 檔，`COUNT(*) ... NOT INDEXED`（doctor 的向量覆蓋率） | 用 `node:sqlite` 唯讀開啟 libSQL 建立的檔並計數，要探測 | `grep -rn "withDb(filePath" src` |
+| 查詢結果的列 | 全部 `get()`／`all()` | `node:sqlite` 回傳原型為 `null` 的物件；經 `zod`、`JSON.stringify`、`stableStringify` 的行為要探測 | — |
+
+`verify.ts:28` 的註解記載 better-sqlite3 長壽連線在別的程序寫入後誤報 FTS5 索引損毀（issue-14），所以完整性檢查每次都開新連線。換驅動後仍維持開用即關，不因可能不再發生就改回連線池。
+
+### 巢狀交易的執行期偵測
+
+靜態看不準：同一路徑的連線會共用（`withDb` 連線池），交易裡呼叫的函式可能拿到同一條連線再開交易。改在執行期偵測：[`probe/nest-hook.mjs`](probe/nest-hook.mjs) 以 `--import` 預載，包住 better-sqlite3 的 `Database.prototype.transaction`，每次呼叫時記下 `db.inTransaction` 與呼叫堆疊。
+
+- 執行：Node 22.20.0、`76cf7e0`，`pnpm run build` 後設 `I46_REPO`、`I46_NEST_LOG` 與 `NODE_OPTIONS="--import <probe/nest-hook.mjs 絕對路徑>"`，依序跑 CI 五組共 32 支腳本，命令前加 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME`。32 支都 exit 0。
+- 結果：記錄 3588 次交易呼叫，`NESTED` 0 次。
+- 覆蓋：把堆疊位置對回函式，27 處 `.transaction(` 所在的 27 個函式全部至少被走到一次（呼叫最多的是 `runMigrations`、`buildMemoryIndex`、`recordNoteProvenance`、`tryAcquireSyncLease`）。技能腳本 `update-mcp-sync-state.mjs:77` 也有 1 處交易，同樣不是巢狀。
+- 反向自檢：同一個鉤子下用 `:memory:` 資料庫在交易裡呼叫另一個交易函式，記錄為 `NESTED`；證明鉤子抓得到巢狀交易。
+- 結論與限制：測試走到的路徑都沒有巢狀交易，Task 2.2 的 `runTransaction` 不需要 savepoint。測試沒走到的路徑仍可能巢狀；換驅動後那種情況會在 `BEGIN` 直接報錯，不會靜默出錯。Task 2.2 讓 `runTransaction` 在連線已在交易中時拋出明確錯誤，Phase 2 仍用 better-sqlite3 時就能抓到。
+
+### 測試腳本與技能腳本
+
+- 測試腳本：21 支載入 `better-sqlite3`，含 `$BSQ` 路徑變數定義共 64 行（`node -e` 內的 `require('better-sqlite3')`、`require('$ROOT_DIR/node_modules/better-sqlite3')`、`require('$BSQ')`，以及 4 支 `.mts` 的 `import`）。最多的是 `test-prune.sh`（15）、`test-migrations.sh`（10）、`test-cli-memory.sh`（9）。原盤點的「15 處」只數到以套件名載入的寫法。命令：`grep -rlF better-sqlite3 scripts`，逐檔 `grep -cE "require\(['\"]better-sqlite3|from ['\"]better-sqlite3|node_modules/better-sqlite3'\)|\\$BSQ"`。
+- 建置與打包：`scripts/build.mjs`（`external`）、`scripts/package-release-artifacts.sh`（搬運與檢查 `node_modules/better-sqlite3`）。
+- 技能腳本（TBD-4）：`build-mcp-bridge-payload.mjs:164` 以 `{ readonly: true }` 開啟，`update-mcp-sync-state.mjs:60` 以讀寫開啟、`:77` 有一處 `.transaction(`。
+
+### 對 Task 1.2 探測項目的影響
+
+- 加測：`run().changes` 的型別（number 或 bigint）、以 `node:sqlite` 唯讀開啟 libSQL 建立的向量庫並 `COUNT(*) ... NOT INDEXED`、預設 journal 模式與現行相同。
+- busy 錯誤：產品程式沒有依錯誤碼分支，探測只需確認等待行為與逾時後會報錯，不需要決定辨識欄位。
+- savepoint：不需要探測（見上方巢狀交易結論）。

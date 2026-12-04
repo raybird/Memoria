@@ -138,6 +138,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-04 | TBD-2 定案採方案 A，探測不過就暫停並退回方案 C；TBD-3 定案 SPEC.md 跨進程陳述另行修正，已在同一個提交改好 |
 | 2026-12-04 | SCN-001～004 核准，待以 decompose 把 Phase 細化為 Task |
 | 2026-12-04 | decompose 發現兩支技能腳本也載入 better-sqlite3，TBD-4 定案納入本 issue；SCN-003 補一行後重新核准（前一個核准基線 ce70c48）；涉及檔案補 CLI 入口、Node 版本檢查與 CI；Phase 1～4 拆為 Task |
+| 2026-12-04 | Task 1.1 完成：API 用法清冊寫入技術分析第六節；產品程式沒有依 busy 錯誤碼分支，Task 2.2 改為只收斂交易並加巢狀防線；CI 五組下實測沒有巢狀交易 |
 
 ---
 **建立日期**: 2026-12-04  
