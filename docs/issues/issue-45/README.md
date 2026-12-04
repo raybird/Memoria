@@ -105,7 +105,8 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | TBD-4 | review-164b275 S-1：`docs/HANDOVER.md` §8 仍寫測試無框架、DoD 沒有 test:unit，與 AGENTS.md 矛盾 | 已解決（2026-12-04 使用者選「修正」）：§8 的測試說明改成 `tests/**/*.test.ts` 走 `pnpm run test:unit`、端到端契約仍是腳本，DoD 補 `pnpm run test:unit` | SCN-003 |
 | TBD-5 | review-164b275 S-2：實作計畫寫 CHANGELOG 不記，引用的前例（test-pure-functions 沒記）與事實相反，1.23.0 有記 | 已解決（2026-12-04 使用者選「A 補 CHANGELOG」）：`CHANGELOG.md` 的 `[Unreleased]` 加一行 Changed，計畫改成已記於 Unreleased | SCN-003 |
 | TBD-6 | review-164b275 NICE TO HAVE：N-1 沒有測試檔時 test:unit 無聲通過、N-2 Repository Layout 沒列 `tests/`、N-4 計畫說要實測萬用字元但證據沒列 | 已解決（2026-12-04 使用者三項都選修正）：AGENTS.md 註明檔名必須是 `*.test.ts`、找不到測試檔仍 exit 0，Layout 補 `tests/`，萬用字元與空目錄的實測補進步驟 2 證據；N-1 不加 CI 最低測試數檢查 | SCN-001、SCN-003 |
-| TBD-7 | review-164b275 N-3：`skills/memoria-memory-sync/references/REFERENCE.md` 第 55～68 行的測試說明本來就過時（只有兩支腳本、沒有測試框架），且這個檔案隨 npm 套件發佈 | 待確認：2026-12-04 使用者決定另開 issue 處理，issue 尚未開；要開的 issue 是更新 REFERENCE.md 的測試說明，本 issue 不動這個檔案 | 無 |
+| TBD-7 | review-164b275 N-3：`skills/memoria-memory-sync/references/REFERENCE.md` 第 55～68 行的測試說明本來就過時（只有兩支腳本、沒有測試框架），且這個檔案隨 npm 套件發佈 | 不影響本次交付（2026-12-04）：追蹤：[issue-47](../issue-47/README.md)，使用者決定另開 issue，已建立並回連本項；本 issue 不動這個檔案 | 無 |
+| TBD-8 | review-5612bc4 NICE TO HAVE：AGENTS.md Repository Layout 新增的 `tests/` 那行夾在 `src/` 各項中間 | 不影響本次交付（2026-12-04 使用者選「不修」）：追蹤：無。內容正確，只是條列順序，改了要再做一輪增量覆審，代價大於好處 | 無 |
 
 ## Timeline
 
@@ -119,9 +120,10 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | 2026-12-04 | 獨立審查 review-164b275：PASS，SHOULD FIX 2 項（S-2 需決策）、NICE TO HAVE 4 項待使用者決定 |
 | 2026-12-04 | 使用者對 review-164b275 的建議：S-1、S-2（做法 A）、N-1、N-2、N-4 修正，N-3 另開 issue（結論記在 TBD-4～7）；修正後送增量覆審 |
 | 2026-12-04 | 增量覆審 review-5612bc4：PASS，NICE TO HAVE 1 項待使用者決定 |
+| 2026-12-04 | 使用者對 review-5612bc4 的建議選不修（TBD-8）；TBD-7 改由 issue-47 追蹤；標記已完成，待合併 |
 
 ---
 **建立日期**: 2026-12-04  
 **分級**: Medium  
 **風險**: Low\
-**狀態**: 審查中
+**狀態**: 已完成
