@@ -127,3 +127,70 @@
 - 加測：`run().changes` 的型別（number 或 bigint）、以 `node:sqlite` 唯讀開啟 libSQL 建立的向量庫並 `COUNT(*) ... NOT INDEXED`、預設 journal 模式與現行相同。
 - busy 錯誤：產品程式沒有依錯誤碼分支，探測只需確認等待行為與逾時後會報錯，不需要決定辨識欄位。
 - savepoint：不需要探測（見上方巢狀交易結論）。
+
+## 七、`node:sqlite` 相容性探測（Task 1.2，2026-12-04）
+
+### 怎麼跑
+
+[`probe/run-probe.sh`](probe/run-probe.sh) `<輸出目錄> <node 執行檔>...`，可選 `PROBE_VECTORS_DB` 指向 libSQL 向量庫（只讀副本）。
+
+- 腳本先用目前的 CLI（v1.41.2，better-sqlite3）建立舊版 `sessions.db`：`init`、`sync` 範例 session、`remember` 一則筆記、`index build`。
+- 接著在每個指定的 Node 上執行 [`probe/probe.mjs`](probe/probe.mjs)。
+  - 跨程序鎖的另一個程序是 [`probe/lock-holder.mjs`](probe/lock-holder.mjs)。
+  - better-sqlite3 載入得到時當對照組，同一組操作在兩個驅動上並排比對；Node 24 的 ABI 不同、載入不到，那一欄只有 `node:sqlite` 的結果。
+- 每個版本的完整輸出在 [`probe/results/`](probe/results/)，個人路徑與 pid 已遮蔽。
+- Node 22.13.0～22.19.0 與 24.23.0 是從 nodejs.org 下載的官方 tarball，以 SHASUMS256 核對；22.20.0 與 22.23.2 是本機 nvm 的版本。
+
+### 結果
+
+| 項目 | 22.13.0 | 22.15.0 | 22.16.0 | 22.20.0 | 22.23.2 | 24.23.0 |
+| --- | --- | --- | --- | --- | --- | --- |
+| api（`isOpen`、`timeout`、`readOnly`、`setAllowUnknownNamedParameters`、`getBuiltinModule`） | FAIL | FAIL | PASS | PASS | PASS | PASS |
+| FTS5 `trigram` 與 `bm25()` | FAIL | FAIL | PASS | PASS | PASS | PASS |
+| journal 模式 | PASS | PASS | PASS | PASS | PASS | PASS |
+| `busy_timeout` 加 `BEGIN IMMEDIATE` 雙程序 | PASS | PASS | PASS | PASS | PASS | PASS |
+| null-prototype row | PASS | PASS | PASS | PASS | PASS | PASS |
+| 舊版 `sessions.db` 讀寫 | FAIL | FAIL | PASS | PASS | PASS | PASS |
+| `run().changes` 型別 | PASS | PASS | PASS | PASS | PASS | PASS |
+| 具名參數 | 差異 | 差異 | 差異 | 差異 | 差異 | 無對照 |
+| 綁定值 | 差異 | 差異 | 差異 | 差異 | 差異 | 無對照 |
+| 連線預設值 | PASS | PASS | PASS | PASS | PASS | PASS |
+| 唯讀開啟不存在的檔 | PASS | PASS | PASS | PASS | PASS | PASS |
+| libSQL 向量庫唯讀計數 | PASS | PASS | PASS | PASS | PASS | PASS |
+| 只抑制 SQLite 警告 | PASS | PASS | PASS | PASS | PASS | PASS |
+
+逐項說明：
+
+- **FTS5（決定下限）**：22.13～22.15 的 `node:sqlite` 沒有編入 FTS5，建立 `recall_fts` 回 `no such module: fts5`。舊資料庫的 session 寫入會觸發 `recall_fts` 的 trigger，所以連寫入都失敗。另以 [`probe/feat.mjs`](probe/feat.mjs) 逐一測 22.13～22.19：FTS5 與 `timeout` 選項從 22.16.0 起才有，`isOpen` 與 `setAllowUnknownNamedParameters` 從 22.15.0 起才有。22.16.0 的 SQLite 是 3.49.1。TBD-1 的下限因此修訂為 `>=22.16`。
+- **api**：`timeout` 選項等同 `PRAGMA busy_timeout`。不支援的版本會靜默忽略這個選項（busy_timeout 仍是 0），所以 22.16 以下不能只靠選項。`readOnly` 在 22.13 已生效，`process.getBuiltinModule` 全部版本都有。
+- **journal 模式**：新檔預設 `delete`，和 better-sqlite3 相同；Memoria 不設 `journal_mode`，換驅動不改變磁碟格式。`PRAGMA journal_mode = WAL` 可切換，另一條唯讀連線讀得到資料。
+- **雙程序鎖**：另一個程序以 `BEGIN IMMEDIATE` 持有寫鎖 1500 毫秒。
+  - `busy_timeout = 5000`：等了約 1502 毫秒後成功寫入，最後兩邊的列都在。
+  - 反向自檢：`busy_timeout = 0` 時 0～1 毫秒就失敗；`300` 時約 301 毫秒失敗。
+  - 錯誤形狀為 `code: ERR_SQLITE_ERROR`、`errcode: 5`、`errstr: database is locked`。產品程式不依錯誤碼分支（第六節），只需要等待行為一致。
+- **null-prototype row**：`get()` 回傳原型為 `null` 的物件。`JSON.stringify`、`stableStringify`、`zod` 解析（輸出為一般物件）、展開與 `structuredClone` 的結果都和一般物件相同。唯一不同是直接放進樣板字串會拋錯（沒有 `toString`）；產品程式沒有對 row 呼叫原型方法（`grep -rnE "\.hasOwnProperty\(|instanceof Object|Object\.getPrototypeOf" src/core src/server.ts` 無結果）。
+- **舊版資料庫**：v1.41.2 建立的 30 張表，`node:sqlite` 可直接計數、FTS 查詢、在交易中寫入 session（trigger 同步寫進 `recall_fts`），`PRAGMA quick_check` 為 `ok`；寫完再用 better-sqlite3 讀回同一列，內容一致。
+- **連線預設值**：`foreign_keys = 1`、雙引號字串常值被拒、`recursive_triggers = 0`、`LIKE` 不分大小寫，兩個驅動完全相同。
+- **libSQL 向量庫**：以 `readOnly` 開啟本機向量庫副本，`COUNT(*) ... NOT INDEXED` 兩個驅動都是 4694。
+- **具名參數（差異）**：多給的鍵 better-sqlite3 忽略，`node:sqlite` 拋錯，可用 `setAllowUnknownNamedParameters(true)` 恢復。缺少的鍵 better-sqlite3 拋錯，`node:sqlite` 則靜默綁成 NULL。
+- **綁定值（差異）**：`undefined` 在 better-sqlite3 綁成 NULL，在 `node:sqlite` 拋 `ERR_INVALID_ARG_TYPE`；布林兩者在 Node 22 都拋錯，Node 24 的 `node:sqlite` 改為接受。`null`、bigint、Buffer、浮點數與長字串兩邊相同。
+- **警告**：有印警告的版本（22.x）上，過濾程式寫在靜態 `import 'node:sqlite'` 的模組裡擋不住，這是反向自檢：模組載入時就已印出。先裝過濾、再以 `process.getBuiltinModule('node:sqlite')` 延後載入，就擋得住；用 esbuild 打包成和 `dist/cli.mjs` 相同的形狀（入口靜態 import 連線模組、連線模組第一次開連線時才載入）後同樣擋得住。另一個 `process.emitWarning` 的警告照常出現在 stderr。Node 24.23.0 根本不印 SQLite 的實驗性警告。
+
+### 產品程式踩到的綁定差異（執行期偵測）
+
+[`probe/bind-hook.mjs`](probe/bind-hook.mjs) 以 `--import` 預載，包住 better-sqlite3 的 `Statement` 的 `run`、`get`、`all`、`iterate`，記錄綁定 `undefined`、布林，以及具名參數物件裡 SQL 沒有用到的鍵。
+
+- 執行方式與第六節相同，CI 五組 32 支腳本，全部 exit 0。
+- 結果：6 筆，全部是 `undefined`，來自 2 處：`src/core/db/wiki.ts` 的 `INSERT INTO wiki_pages`（第 21 行）與 `INSERT INTO wiki_query_artifacts`（第 206 行），各 3 次，都是選填欄位沒給值。布林 0 筆、多給的鍵 0 筆。
+- 反向自檢：同一個鉤子下故意綁 `undefined` 並多給一個鍵，記錄到 2 筆。
+- 限制：只涵蓋測試走到的路徑。
+
+### 對實作的影響
+
+薄層在換驅動時保留 better-sqlite3 的綁定語意，不逐處修改呼叫端：
+
+- 位置參數與具名參數的 `undefined` 都轉成 `null`。
+- 每個 statement 開啟 `setAllowUnknownNamedParameters(true)`。
+- 具名參數缺鍵時照舊拋錯。
+
+這三項在 Task 3.1 實作並以單元測試鎖住。這樣測試沒走到的路徑也維持原行為，不會從「綁成 NULL」變成拋錯，也不會從「缺鍵拋錯」變成靜默寫入 NULL。

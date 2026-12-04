@@ -51,8 +51,16 @@
 - 驗收編號：SCN-001（責任）
 - 完成判準：每一項都有可重跑命令與輸出。第 3、10 項附反向自檢：拿掉 `busy_timeout` 時第二個程序立即收到 busy 錯誤；不抑制時看得到 SQLite 警告；抑制後另一個 `process.emitWarning` 仍會輸出。反向自檢證明探測抓得到問題。
 - 驗證：探測本身是外部行為證據，反向自檢取代紅燈（verification.md「觀測式驗收」的判準自檢）。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04）：[technical-analysis.md 第七節](./technical-analysis.md)；腳本與六個 Node 版本的輸出在 [`probe/`](./probe/)。
+  - **SCN-001**：22.16.0、22.20.0、22.23.2、24.23.0 上 FTS5 `trigram` 與 `bm25()`、WAL、`busy_timeout` 加 `BEGIN IMMEDIATE` 雙程序、null-prototype row 全部 PASS。ExperimentalWarning 的狀態也記錄了：22.x 會印，延後載入加過濾可以只擋 SQLite 那一個，打包後同樣有效；24.x 不印。
+  - **下限**：22.13～22.15 沒有 FTS5，舊資料庫無法寫入，TBD-1 修訂為 `>=22.16`，使用者已選定。
+  - **反向自檢**：
+    - `busy_timeout = 0` 時立即收到 `database is locked`。
+    - 靜態 import 時過濾擋不住警告。
+    - 另一個 `process.emitWarning` 仍會輸出。
+    - 綁定鉤子故意綁 `undefined` 並多給鍵，記錄到 2 筆。
+  - **驅動差異**：綁定 `undefined` 與具名參數的鍵，兩個驅動行為不同。全量測試下產品程式有 2 處綁定 `undefined`（`wiki.ts`），已排入 Task 3.1 由薄層保留原語意。
 
 ### Task 1.3 — Go／Hold 結論並回報使用者
 - 產出與範圍：在 `technical-analysis.md` 寫結論，逐項對照 Task 1.2 的結果。依 TBD-2：
@@ -99,13 +107,19 @@
   - 連線狀態改看 `isOpen`。
   - `fileMustExist` 改成開啟前檢查檔案存在。
   - `runTransaction` 改以 `BEGIN` 或 `BEGIN IMMEDIATE` 加 `COMMIT`／`ROLLBACK` 實作，巢狀呼叫依 Task 1.2 的結論處理。
-  - `run().changes` 依 Task 1.2 第 6 項，必要時轉成 number。
+  - 綁定語意維持 better-sqlite3 的行為（Task 1.2，technical-analysis.md 第七節）：
+    - `undefined` 轉成 `null`。
+    - statement 開啟 `setAllowUnknownNamedParameters(true)`。
+    - 具名參數缺鍵時拋錯。
+  - `node:sqlite` 以 `process.getBuiltinModule('node:sqlite')` 在第一次開連線時才載入，不寫靜態 import，讓 Task 3.2 的警告過濾來得及先裝上。
+  - `run().changes` 在 22.16 以上是 number，不需轉換。
   - `scripts/build.mjs` 拿掉 `external: ['better-sqlite3']`。
 - 相依：Task 2.2
 - 驗收編號：支援 SCN-002
 - 完成判準：
   - `tests/` 的連線池測試先紅後綠：關閉池中的連線後再取，應得到新連線。照搬 `!db.open` 時紅，改看 `isOpen` 後綠。
   - Task 2.2 的 `runTransaction` 單元測試在新驅動下全綠。
+  - `tests/` 的綁定語意測試先紅後綠：照搬驅動時，綁定 `undefined` 拋錯、多給的鍵拋錯、缺鍵靜默寫入 NULL；改完後依序變成寫入 NULL、忽略多給的鍵、缺鍵拋錯。
   - `pnpm run check`、`pnpm run build`、`bash scripts/test-smoke.sh` 通過。
 - 驗證：外層全量回歸由 Task 3.6 負責；這一層用單元測試的紅綠燈。
 - 狀態：📝 待實作
@@ -146,16 +160,16 @@
 
 ### Task 3.5 — 移除依賴、調整版本門檻與打包
 - 產出與範圍：
-  - `package.json`：移除 `better-sqlite3` 與 `@types/better-sqlite3`，`engines.node` 改為 `>=22.13`，更新 lockfile。
-  - `src/cli/preflight.ts` 與 `install.sh` 的版本檢查改為 22.13。
+  - `package.json`：移除 `better-sqlite3` 與 `@types/better-sqlite3`，`engines.node` 改為 `>=22.16`，更新 lockfile。
+  - `src/cli/preflight.ts` 與 `install.sh` 的版本檢查改為 22.16。
   - `scripts/package-release-artifacts.sh` 移除 `node_modules/better-sqlite3` 的搬運與檢查。
   - `Dockerfile` 移除編譯 native addon 的需求。
-  - `.github/workflows/ci.yml` 的 `node18-smoke` 改成 Node 22.13 的最低版本 smoke。
+  - `.github/workflows/ci.yml` 的 `node18-smoke` 改成 Node 22.16 的最低版本 smoke。
 - 相依：Task 3.1、3.3、3.4
 - 驗收編號：支援 SCN-003
 - 完成判準：
-  - preflight 版本檢查先紅後綠：Node 20 的版本字串在改動前判 pass、改動後判 fail；22.13 判 pass。
-  - `install.sh` 對 Node 20 的拒絕訊息改為 22.13。
+  - preflight 版本檢查先紅後綠：Node 20 的版本字串在改動前判 pass、改動後判 fail；22.15 判 fail、22.16 判 pass。
+  - `install.sh` 對 Node 20 的拒絕訊息改為 22.16。
   - `pnpm install --frozen-lockfile`、`pnpm run check`、`pnpm run build`、`pnpm run release:package` 通過。
   - 打包內容與 `node_modules` 不含 `better-sqlite3`。
 - 驗證：版本檢查用 `tests/` 單元測試；打包用腳本檢查與 tar 清單。
@@ -193,7 +207,7 @@
 
 ### Task 4.2 — 常青文件與 CHANGELOG
 - 產出與範圍：
-  - 同步 Node 門檻（22.13）、零編譯安裝與依賴說明：`README.md`、`README.zh-TW.md`、`SPEC.md`、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`docs/MCP_INTEGRATION.md`、`AGENTS.md`（Stack、Environment、node18-smoke 說明）。
+  - 同步 Node 門檻（22.16）、零編譯安裝與依賴說明：`README.md`、`README.zh-TW.md`、`SPEC.md`、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`docs/MCP_INTEGRATION.md`、`AGENTS.md`（Stack、Environment、node18-smoke 說明）。
   - `skills/memoria-memory-sync/references/REFERENCE.md` 第 9 行的 DB 驅動。issue-47 也會改這個檔的其他段落，合併時注意衝突。
   - `CHANGELOG.md` 的 `[Unreleased]` 記 breaking change（`engines.node`），對應 TBD-1 的 major bump。
 - 相依：Task 3.5（可與 Task 4.1 並行）
@@ -222,7 +236,7 @@
 
 ## 檢查清單
 - [ ] Phase 1 探測報告與 Go / Hold 結論已記錄並獲使用者確認
-- [x] `engines.node` 升級門檻與 semver 策略已拍板（TBD-1：`>=22.13`，major bump）
+- [x] `engines.node` 升級門檻與 semver 策略已拍板（TBD-1：`>=22.16`，major bump）
 - [ ] 既有 v1.41.x SQLite 檔案無損相容
 - [ ] CI 5 大測試組與安裝測試全綠
 - [ ] 常青文件已同步 Node 版本門檻與安裝說明

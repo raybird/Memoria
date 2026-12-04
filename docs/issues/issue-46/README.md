@@ -31,7 +31,7 @@
 | 項目 | 變更前 (`better-sqlite3`) | 變更後 (`node:sqlite`，目標態) |
 | --- | --- | --- |
 | Runtime 依賴 | `better-sqlite3`、`commander`、`zod`（含 C++ native addon） | `commander`、`zod`（純 JS，零 native addon） |
-| 最低 Node 版本需求 | `>=18` | `>=22.13`（TBD-1，major bump） |
+| 最低 Node 版本需求 | `>=18` | `>=22.16`（TBD-1，major bump） |
 | 交易呼叫方式 | 27 處直接呼叫 `db.transaction(fn)` / `.immediate()` | 透過統一 helper 封裝 `BEGIN` / `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` |
 | Row 物件原型 | 一般 `Object` | `node:sqlite` 預設回傳 `Object.create(null)`（需確認是否轉普通物件或全面相容） |
 | 獨立安裝包內容 | 需打包 `node_modules/better-sqlite3`（綁平台與 ABI） | 不需打包任何 native module |
@@ -46,9 +46,9 @@ src/core/db/
 └── *.ts (9 個型別引用檔)   # 可改：import type 改指內部 DbConnection 型別
 src/core/recall-vector.ts  # 檢核：NOT INDEXED 與 FTS5/libSQL 互動註記與行為不變
 src/cli.ts                 # 可改：入口只抑制 SQLite 的 ExperimentalWarning（TBD-1）
-src/cli/preflight.ts       # 可改：Node 版本檢查由 18 改為 22.13
-install.sh                 # 可改：Node 版本檢查由 18 改為 22.13
-.github/workflows/ci.yml   # 可改：node18-smoke 改為最低支援版本 22.13 的 smoke
+src/cli/preflight.ts       # 可改：Node 版本檢查由 18 改為 22.16
+install.sh                 # 可改：Node 版本檢查由 18 改為 22.16
+.github/workflows/ci.yml   # 可改：node18-smoke 改為最低支援版本 22.16 的 smoke
 Dockerfile                 # 可改：基底 node:22-slim，pnpm install 時會編譯 better-sqlite3
 scripts/
 ├── build.mjs              # 可改：移除 external: ['better-sqlite3']
@@ -69,7 +69,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 
   @SCN-001
   Scenario: 相容性探測確認 node:sqlite 滿足 Memoria 全部 SQLite 契約
-    Given Node 22.13 以上（本機與 CI 的 Node 22）
+    Given Node 22.16 以上（本機與 CI 的 Node 22）
     When 執行相容性探測腳本驗證 FTS5 trigram、bm25()、WAL、busy_timeout、BEGIN IMMEDIATE 跨進程原子搶鎖與 null-prototype row 行為
     Then 所有探測項目皆通過並留存可重跑證據
     And 明確記錄 ExperimentalWarning 狀態與對 --json / stderr 契約的影響
@@ -91,7 +91,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 
   @SCN-004
   Scenario: CLI 輸出契約不受 ExperimentalWarning 污染
-    Given 在 Node 22.13 以上執行 memoria CLI
+    Given 在 Node 22.16 以上執行 memoria CLI
     When 執行 memoria recall --json、memoria brief 與 memoria repo status --json
     Then stdout 為合法 JSON（或預期文字格式）且 stderr 不含 SQLite ExperimentalWarning
     And 其他 Node 警告照常輸出到 stderr，不被一併抑制
@@ -99,7 +99,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 
 ## Gherkin 核准紀錄
 - **核准 commit**: `待提交`
-- **核准來源**: 2026-12-04 使用者看過 SCN-001～004 的清單（含 TBD-1 定案後改寫的 SCN-001、SCN-004）後選「全部核准（建議）」，涵蓋 SCN-001、SCN-002、SCN-003、SCN-004。2026-12-04 依 TBD-4 修訂 SCN-003（補技能腳本一行），使用者看過修訂文字後選「核准（建議）」，重新核准 SCN-003。
+- **核准來源**: 2026-12-04 使用者看過 SCN-001～004 的清單（含 TBD-1 定案後改寫的 SCN-001、SCN-004）後選「全部核准（建議）」，涵蓋 SCN-001、SCN-002、SCN-003、SCN-004。2026-12-04 依 TBD-4 修訂 SCN-003（補技能腳本一行），使用者看過修訂文字後選「核准（建議）」，重新核准 SCN-003。2026-12-04 依 TBD-1 修訂（Node 下限改為 22.16）改寫 SCN-001、SCN-004 的 Given，使用者看過修訂文字後選「>=22.16（建議）」，重新核准 SCN-001、SCN-004。
 
 全部 Scenario 於 2026-12-04 核准
 
@@ -123,7 +123,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 
 | 編號 | 事項 | 狀態 | 影響 |
 | --- | --- | --- | --- |
-| TBD-1 | 最低支援 Node 版本門檻：`>=22.13`（需評估 Node 22 下 `ExperimentalWarning` 處理方式，本機 22.20.0 與 22.23.2 都會印）或直接對齊 `>=24`（Node 24 下 `node:sqlite` 的穩定度與警告本機沒有 Node 24、未實查，Phase 1 確認）。Node 18 與 20 都已過官方維護期，Node 20 根本沒有 `node:sqlite`；兩者都是調升 `engines.node`，屬 major bump | 已解決（2026-12-04 使用者選「>=22.13＋抑制警告」）：`engines.node` 調為 `>=22.13`（major bump），CLI 入口只抑制 SQLite 的 ExperimentalWarning、其他警告照常輸出，由 SCN-004 驗證；本機、CI、Dockerfile 與下游容器維持 Node 22，Node 22 停止維護（2027-04）時再調到 24。代價：Node 18、20 使用者要先升級，且抑制方式綁著 Node 22 的警告文字，Phase 1 要確認可行 | 影響 `SCN-001`、`SCN-003`、`SCN-004`、`package.json` 與是否發佈 `v2.0.0` |
+| TBD-1 | 最低支援 Node 版本門檻：`>=22.13`（需評估 Node 22 下 `ExperimentalWarning` 處理方式，本機 22.20.0 與 22.23.2 都會印）或直接對齊 `>=24`（Node 24 下 `node:sqlite` 的穩定度與警告本機沒有 Node 24、未實查，Phase 1 確認）。Node 18 與 20 都已過官方維護期，Node 20 根本沒有 `node:sqlite`；兩者都是調升 `engines.node`，屬 major bump | 已解決（2026-12-04 使用者選「>=22.13＋抑制警告」）：`engines.node` 調為 `>=22.13`（major bump），CLI 入口只抑制 SQLite 的 ExperimentalWarning、其他警告照常輸出，由 SCN-004 驗證；本機、CI、Dockerfile 與下游容器維持 Node 22，Node 22 停止維護（2027-04）時再調到 24。代價：Node 18、20 使用者要先升級，且抑制方式綁著 Node 22 的警告文字，Phase 1 要確認可行；2026-12-04 依 Task 1.2 探測修訂為 `>=22.16`（使用者選「>=22.16」）：`node:sqlite` 在 22.13～22.15 沒有編入 FTS5，recall 索引與既有資料庫都無法使用，`isOpen` 要 22.15、`timeout` 選項要 22.16；22.16.0 起核心契約全部通過，SCN-001、SCN-004 的 Given 跟著改為 22.16 並重新核准。修訂的代價：22.13～22.15 的使用者也要升級 | 影響 `SCN-001`、`SCN-003`、`SCN-004`、`package.json` 與是否發佈 `v2.0.0` |
 | TBD-2 | 實作策略選擇：方案 A「先做 Phase 1 探測，通過後直接以 `node:sqlite` 取代 `better-sqlite3`」（建議，維持單一實作零維護負擔），或方案 B「抽象雙後端 adapter 讓兩者並存一段過渡期」 | 已解決（2026-12-04 使用者選「A＋探測不過就暫停」）：採方案 A，Phase 1 探測過關後直接以 `node:sqlite` 取代 `better-sqlite3`，不做雙後端；任一探測項目不成立時暫停遷移、退回方案 C（只收斂連線與交易薄層）並回報使用者。代價：探測過關後就沒有 better-sqlite3 可退，回歸要靠 Phase 2 等價重構與全套 CI 守住 | 影響 Phase 2～3 架構與 `technical-analysis.md` 選型拍板 |
 | TBD-3 | `SPEC.md` §119 過時的跨進程限制陳述（已於 `issue-33` 實作）是否在本 issue 順手同步，或另做單獨文件微調先行修正 | 已解決（2026-12-04 使用者選「現在另外改」）：`SPEC.md:119` 已改寫為 issue-33 之後的行為（租約讓第二個程式等待 `MEMORIA_REPO_SYNC_WAIT_MS` 後回 `repository_sync_busy`），與本次決策紀錄同一個提交，Phase 4 不再包含這項。代價：無，只改一行文件 | 影響 Phase 4 常青文件範圍 |
 | TBD-4 | 隨 npm 套件發布的 `skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` 與 `update-mcp-sync-state.mjs` 直接 import `better-sqlite3`，原本的涉及檔案與盤點都沒列；移除依賴後兩支會載入失敗，doctor 指示的向量補齊流程跟著斷（decompose 時發現） | 已解決（2026-12-04 使用者選「納入本 issue 一起改」）：兩支改用 `node:sqlite`，套用同一個只抑制 SQLite 警告的做法；SCN-003 補一行並重新核准，涉及檔案補上兩支。代價：範圍多兩支腳本，`test-repo-promotion.sh` 已有呼叫可當回歸 | 影響 `SCN-003`、涉及檔案 |
@@ -139,6 +139,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-04 | SCN-001～004 核准，待以 decompose 把 Phase 細化為 Task |
 | 2026-12-04 | decompose 發現兩支技能腳本也載入 better-sqlite3，TBD-4 定案納入本 issue；SCN-003 補一行後重新核准（前一個核准基線 ce70c48）；涉及檔案補 CLI 入口、Node 版本檢查與 CI；Phase 1～4 拆為 Task |
 | 2026-12-04 | Task 1.1 完成：API 用法清冊寫入技術分析第六節；產品程式沒有依 busy 錯誤碼分支，Task 2.2 改為只收斂交易並加巢狀防線；CI 五組下實測沒有巢狀交易 |
+| 2026-12-04 | Task 1.2 探測：Node 22.13～22.15 的 node:sqlite 沒有 FTS5，TBD-1 下限修訂為 22.16，SCN-001、SCN-004 的 Given 改寫後重新核准（前一個核准基線 76cf7e0）；Node 24 不再印 SQLite 實驗性警告 |
 
 ---
 **建立日期**: 2026-12-04  
