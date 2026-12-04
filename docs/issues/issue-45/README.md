@@ -19,6 +19,10 @@
 - 不引入 Jest、Vitest 等第三方測試框架（遵守 `docs/agents/project.md` 零新增工具依賴 gate）。
 - 不改動任何 CLI 行為、SQLite schema 或 runtime 產物（`dist/cli.mjs`）。
 
+## 現況
+
+**現行 review**: review-164b275.md
+
 ## 快速導覽
 
 ### 當前流程
@@ -108,6 +112,7 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | 2026-12-04 | TBD-1～3 依建議定案：tests/ 加進原 tsconfig、新增獨立示範測試、掛在 static job |
 | 2026-12-04 | SCN-001～003 核准，待實作 |
 | 2026-12-04 | 實作完成（分支 `issue-45-node-test`），證據見實作計畫各步驟，送獨立審查 |
+| 2026-12-04 | 獨立審查 review-164b275：PASS，SHOULD FIX 2 項（S-2 需決策）、NICE TO HAVE 4 項待使用者決定 |
 
 ---
 **建立日期**: 2026-12-04  
