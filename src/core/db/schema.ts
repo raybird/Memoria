@@ -1,5 +1,4 @@
-import Database from 'better-sqlite3'
-import { SQLITE_BUSY_TIMEOUT_MS } from './connection.js'
+import { openDb } from './connection.js'
 import type { DbConnection } from './connection.js'
 
 type Migration = {
@@ -572,7 +571,7 @@ function runMigrations(db: DbConnection): void {
 }
 
 export function initDatabase(dbPath: string): void {
-    const db = new Database(dbPath, { timeout: SQLITE_BUSY_TIMEOUT_MS })
+    const db = openDb(dbPath)
     try {
         db.exec(`
       CREATE TABLE IF NOT EXISTS sessions (

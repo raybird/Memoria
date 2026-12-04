@@ -85,8 +85,12 @@
 - 驗收編號：支援 SCN-002
 - 完成判準：`src/` 只剩 `connection.ts` import `better-sqlite3`；`pnpm run check`、`pnpm run build`、`pnpm run test:unit` 與 CI 五組腳本全綠。
 - 驗證：不改變可觀察行為，用變更前後同一組綠燈作等價證據；diff 不含行為變更，review 會據此查核。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04）：分兩個提交。
+  - **型別替換**（`2f28bfd`）：`connection.ts` 匯出 `type DbConnection = Database.Database`，9 個型別引用檔與 `schema.ts`、`verify.ts` 改用它。改動前後的 `dist/cli.mjs` 用 `cmp` 比對逐位元組相同，證實沒有執行期變化；`pnpm run test:unit` 與 `test-smoke.sh` 通過。
+  - **統一開啟入口**：`openDb(dbPath, opts)` 是唯一建構連線的地方，連線池、`initDatabase`、`checkIntegrity` 都改用它；`checkIntegrity` 仍自開自關，不進連線池（issue-14）。連線狀態判斷收進 `isDbOpen()`，Phase 3 改看 `isOpen`。傳給驅動的參數與原本相同：`initDatabase` 原本只傳 `timeout`，現在多傳的 `readonly` 和 `fileMustExist` 都是 `false`，即 better-sqlite3 的預設值。
+  - **完成判準**：`grep -rn "better-sqlite3'" src` 只剩 `connection.ts`，`grep -rnF "new Database(" src` 只剩 `openDb`。`pnpm run check`、`pnpm run build`、`pnpm run test:unit` 通過，CI 五組 32 支腳本全部 exit 0。改動前的同一組腳本在 `76cf7e0` 也全部 exit 0（Task 1.1、1.2 偵測時跑的）。
+  - 影響分析：`withDb` 為 CRITICAL（58 個直接呼叫者）、`initDatabase` 為 CRITICAL、`checkIntegrity` 為 HIGH。已先告知使用者，並以型別替換與開啟入口分開提交、各自比對前後結果控管。
 
 ### Task 2.2 — `runTransaction` 收斂交易呼叫
 - 產出與範圍：

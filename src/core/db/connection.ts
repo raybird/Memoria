@@ -19,6 +19,24 @@ export interface WithDbOptions {
     fileMustExist?: boolean
 }
 
+/** Opens a connection with core's busy timeout. Every connection in core is built here, so the
+ *  driver is named in this file only (issue-46). Callers that must not share a handle (verify's
+ *  integrity check) open their own through this and close it themselves. */
+export function openDb(dbPath: string, opts: WithDbOptions = {}): DbConnection {
+    // better-sqlite3 rejects `undefined` for these flags — coerce to boolean.
+    return new Database(dbPath, {
+        readonly: Boolean(opts.readonly),
+        fileMustExist: Boolean(opts.fileMustExist),
+        timeout: SQLITE_BUSY_TIMEOUT_MS
+    })
+}
+
+/** Whether a pooled connection can still run statements. One helper because drivers spell it
+ *  differently: in node:sqlite `open` is a method and always truthy, the state is `isOpen`. */
+export function isDbOpen(db: DbConnection): boolean {
+    return db.open
+}
+
 function poolKey(dbPath: string, readonly: boolean): string {
     return `${readonly ? 'ro' : 'rw'}:${dbPath}`
 }
@@ -36,9 +54,8 @@ export function withDb<T>(
 
     const key = poolKey(dbPath, readonly)
     let db = pool.get(key)
-    if (!db || !db.open) {
-        // better-sqlite3 rejects `undefined` for these flags — coerce to boolean.
-        db = new Database(dbPath, { readonly, fileMustExist: Boolean(opts.fileMustExist), timeout: SQLITE_BUSY_TIMEOUT_MS })
+    if (!db || !isDbOpen(db)) {
+        db = openDb(dbPath, { readonly, fileMustExist: opts.fileMustExist })
         pool.set(key, db)
     }
     return fn(db)
