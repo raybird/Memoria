@@ -21,7 +21,7 @@
 
 ## 現況
 
-**現行 review**: review-164b275.md
+**現行 review**: review-5612bc4.md
 
 ## 快速導覽
 
@@ -118,6 +118,7 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | 2026-12-04 | 實作完成（分支 `issue-45-node-test`），證據見實作計畫各步驟，送獨立審查 |
 | 2026-12-04 | 獨立審查 review-164b275：PASS，SHOULD FIX 2 項（S-2 需決策）、NICE TO HAVE 4 項待使用者決定 |
 | 2026-12-04 | 使用者對 review-164b275 的建議：S-1、S-2（做法 A）、N-1、N-2、N-4 修正，N-3 另開 issue（結論記在 TBD-4～7）；修正後送增量覆審 |
+| 2026-12-04 | 增量覆審 review-5612bc4：PASS，NICE TO HAVE 1 項待使用者決定 |
 
 ---
 **建立日期**: 2026-12-04  
