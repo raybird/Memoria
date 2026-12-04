@@ -1,44 +1,201 @@
 # Issue 46 實作計畫：以 `node:sqlite` 取代 `better-sqlite3`
 
-> 本 issue 分級為 **Large**、風險為 **High**。依 `docs/AGENTS.md`，[README.md](./README.md) 的 `TBD-1`～`TBD-3` 與 `SCN-001`～`SCN-004` 已於 2026-12-04 定案並核准；下列高階 Phase 待以 `decompose` 細化為可執行 Task。
+> 本 issue 分級為 **Large**、風險為 **High**。[README.md](./README.md) 的 `TBD-1`～`TBD-4` 已定案，`SCN-001`～`SCN-004` 已核准（2026-12-04，SCN-003 修訂後重新核准）；下列 Phase／Task 為唯一任務來源。
 
 ## 風險與首要驗證
 
 引用 [README.md](./README.md#風險與首要驗證)：**風險為 High**，首要驗證為 **Phase 1 相容性探測（Spike）**，在動到任何核心持久化程式碼前，先驗證全部 SQLite 契約與 `ExperimentalWarning` / `engines.node` 邊界。
 
-## 高階 Phase 規劃（待核准後由 `decompose` 細化）
+## Phase 與 Task
 
-### Phase 1：契約盤點與 `node:sqlite` 相容性探測（首要風險驗證）
-- **對應驗收**：`SCN-001`、`SCN-004`
-- **相依**：無（TBD-1、TBD-2 已定案，SCN-001 已核准）。
-- **產出**：
-  1. 全 repo `better-sqlite3` API 用法完整清冊（`pragma`、`transaction`/`.immediate()`、巢狀交易、`open`、`readonly`、`fileMustExist`、`SQLITE_BUSY` 錯誤碼、測試腳本引用點）。
-  2. 可重跑探測腳本與實測報告：驗證 FTS5 `trigram` + `bm25()`、WAL、`busy_timeout = 5000` + `BEGIN IMMEDIATE` 雙進程競爭、`null`-prototype row 相容性、以及 `ExperimentalWarning` 對 CLI stderr 的影響。
-  3. 基於證據的 Go / Hold 結論（寫入 `technical-analysis.md`）。
-- **完成判準**：6 項底層契約皆有可重跑實測輸出；若任一項不成立或阻礙 CLI 契約，明確建議 Hold（退回方案 C 僅做薄層收斂）並回報使用者。
+> 2026-12-04 以 decompose 細化。SCN-001～004 均已核准（SCN-003 依 TBD-4 修訂後重新核准）。責任對應：SCN-001 → Task 1.2；SCN-004 → Task 3.2；SCN-002 → Task 3.6；SCN-003 → Task 4.1；Go／Hold 風險證據 → Task 1.3。其他 Task 只支援、不重複這些責任。所有命令都加 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME`。
 
-### Phase 2：`src/core/db/` 連線與交易薄層收斂（行為不變前置重構）
-- **對應驗收**：`SCN-002`（前置）
-- **相依**：Phase 1 完成且結論為 Go（或選擇先收斂薄層）。
-- **產出**：統一內部 `DbConnection` 型別、`openDb()`、`runTransaction(db, mode, fn)` 與 `pragma` 呼叫收斂，移除業務檔對 `better-sqlite3` 型別與專屬語法糖的直接耦合。
-- **完成判準**：在仍使用既有驅動的情況下，變更前後全套 CI 測試組全綠（等價重構證據）。
+## Phase 1 — 契約探測與 Go／Hold（首要風險驗證，不動產品程式）
 
-### Phase 3：切換至 `node:sqlite`、移除 `better-sqlite3` 與更新測試／打包腳本
-- **對應驗收**：`SCN-002`、`SCN-003`、`SCN-004`
-- **相依**：Phase 2 完成。
-- **產出**：
-  1. `connection.ts` / `schema.ts` / `verify.ts` 切換至 `node:sqlite` (`DatabaseSync`)。
-  2. `package.json` 更新 `engines.node` 並移除 `better-sqlite3` / `@types/better-sqlite3`；`scripts/build.mjs` 移除 `external: ['better-sqlite3']`；`scripts/package-release-artifacts.sh` 移除 native module 打包檢查。
-  3. 更新 15+ 支測試腳本中直接 `require('better-sqlite3')` 的斷言段。
-- **完成判準**：`pnpm run check`、`pnpm run build`、CI 全 5 組（`core`、`adapters`、`wiki`、`http-mcp`、`repo`）全綠；既有 v1.41.x DB 直接可讀寫；CLI `--json` stdout 與 stderr 符合 `SCN-004`。
+### Task 1.1 — `better-sqlite3` API 用法清冊
+- 產出與範圍：在 `technical-analysis.md` 新增一節，列出 `src/`、`scripts/`、`skills/memoria-memory-sync/scripts/` 每一種 `better-sqlite3` 用法、出現位置與 `node:sqlite` 對應寫法或缺口。至少涵蓋：
+  - `.transaction()` 27 處（含 2 處 `.immediate()`），以及有沒有交易內再呼叫交易函式。better-sqlite3 會把巢狀交易轉成 savepoint，`node:sqlite` 沒有這層。
+  - 建構選項 `readonly`、`fileMustExist`。`node:sqlite` 只有 `readOnly`，沒有 `fileMustExist`。
+  - `db.open` 3 處：`node:sqlite` 的 `open` 是方法，連線狀態要看 `isOpen`。
+  - `SQLITE_BUSY` 判斷 8 處，看的是錯誤的哪個欄位。
+  - `@name` 具名參數與 `run()` 回傳的 `.changes`。
+  - `Database.Database` 型別引用。
+  - 測試腳本與 driver 的 15 處載入。
+- 相依：無
+- 驗收編號：支援 SCN-001（決定 Task 1.2 的探測項目）
+- 完成判準：清冊裡每一種用法都有對應寫法，或標成要由 Task 1.2 實測的缺口；附可重跑的盤點命令，重跑的處數和清冊一致。
+- 驗證：文件類等價證據：盤點命令與輸出。不改變可觀察行為，不需要紅燈。
+- 狀態：📝 待實作
+- 證據：
 
-### Phase 4：無編譯工具鏈安裝驗證與常青文件同步
-- **對應驗收**：`SCN-003`
-- **相依**：Phase 3 完成。
-- **產出**：
-  1. 通過 `scripts/test-npm-install.sh`、`scripts/test-no-clone-install.sh` 與無 `g++`/`make` 環境安裝驗證。
-  2. 同步 `README.md`、`README.zh-TW.md`、`SPEC.md`（Node 版本門檻）、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`AGENTS.md`、`CHANGELOG.md`。
-- **完成判準**：`pnpm run release:docs-check` 通過、安裝包無 `better-sqlite3` 且於乾淨目標 Node 環境 smoke 通過。
+### Task 1.2 — 可重跑的相容性探測腳本與報告
+- 產出與範圍：`docs/issues/issue-46/probe/` 放探測腳本（只用 `node:sqlite` 與 Node 內建模組，不 import `src/`）與輸出紀錄。每一項印出 PASS 或 FAIL：
+  1. FTS5 `trigram` 與 `bm25()`。
+  2. WAL。
+  3. `busy_timeout = 5000` 加 `BEGIN IMMEDIATE`，兩個程序競爭時第二個會等待，等不到才收到 busy 錯誤。
+  4. null-prototype row 經 `zod` 解析、`JSON.stringify` 與 `stableStringify` 後的結果和一般物件相同。
+  5. 由 v1.41.x（better-sqlite3）建立的 `sessions.db` 可以直接開啟並讀寫。
+  6. busy 錯誤的辨識欄位，供 Task 2.2 使用。
+  7. `@name` 具名參數的綁定。
+  8. `readOnly` 加上檔案存在檢查，取代 `fileMustExist`。
+  9. Task 1.1 標出的其他缺口，例如 savepoint。
+  10. `ExperimentalWarning`：在 esbuild 打包後的 ESM 入口，能不能在 `node:sqlite` 載入前只抑制 SQLite 的警告，其他警告照常輸出。另記警告文字與 Node 版本的對應。
+  - Node 24 本機沒有，能取得就實測，否則列為限制。
+- 相依：Task 1.1
+- 驗收編號：SCN-001（責任）
+- 完成判準：每一項都有可重跑命令與輸出。第 3、10 項附反向自檢：拿掉 `busy_timeout` 時第二個程序立即收到 busy 錯誤；不抑制時看得到 SQLite 警告；抑制後另一個 `process.emitWarning` 仍會輸出。反向自檢證明探測抓得到問題。
+- 驗證：探測本身是外部行為證據，反向自檢取代紅燈（verification.md「觀測式驗收」的判準自檢）。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 1.3 — Go／Hold 結論並回報使用者
+- 產出與範圍：在 `technical-analysis.md` 寫結論，逐項對照 Task 1.2 的結果。依 TBD-2：
+  - 全部通過為 Go，繼續 Phase 2～4。
+  - 任一項不成立為 Hold，暫停遷移，退回方案 C（只做 Phase 2），並回報使用者。
+- 相依：Task 1.2
+- 驗收編號：風險證據（README「風險與首要驗證」的完成證據）
+- 完成判準：結論逐項引用探測輸出；使用者已看過結論，Go 或 Hold 記入 Timeline。
+- 驗證：文件類等價證據。
+- 狀態：📝 待實作
+- 證據：
+
+## Phase 2 — 連線與交易薄層收斂（仍用 better-sqlite3，行為不變）
+
+### Task 2.1 — 內部 `DbConnection` 型別與統一開啟入口
+- 產出與範圍：
+  - `src/core/db/connection.ts` 匯出內部型別 `DbConnection`，以及唯一的開啟函式：涵蓋一般、唯讀、檔案必須存在三種開法。
+  - `schema.ts`、`verify.ts` 改用這個開啟函式。
+  - 9 個型別引用檔改 import `DbConnection`。
+  - 連線狀態判斷收斂成一個 helper，Phase 3 才改接 `isOpen`。
+- 相依：Task 1.3 為 Go，或使用者選退回方案 C
+- 驗收編號：支援 SCN-002
+- 完成判準：`src/` 只剩 `connection.ts` import `better-sqlite3`；`pnpm run check`、`pnpm run build`、`pnpm run test:unit` 與 CI 五組腳本全綠。
+- 驗證：不改變可觀察行為，用變更前後同一組綠燈作等價證據；diff 不含行為變更，review 會據此查核。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 2.2 — `runTransaction` 與 busy 錯誤判斷收斂
+- 產出與範圍：
+  - 在 `connection.ts` 新增 `runTransaction(db, mode, fn)`，`mode` 為 `deferred` 或 `immediate`。巢狀呼叫的行為依 Task 1.1 的清冊保留。
+  - 27 處 `.transaction()` 改用它。
+  - 8 處 `SQLITE_BUSY` 判斷改用一個 `isBusyError(err)`。
+- 相依：Task 2.1
+- 驗收編號：支援 SCN-002
+- 完成判準：`src/` 沒有 `.transaction(` 與 `SQLITE_BUSY` 字面判斷殘留在薄層以外；同一組檢查全綠，含 `test-repo-sync.sh` 的跨程序租約與 `daily-race-driver.mts` 的併發測試。
+- 驗證：不改變可觀察行為，用前後同組綠燈作等價證據。`tests/` 另加 `runTransaction` 的單元測試：錯誤時 rollback、immediate 模式，Phase 3 換驅動時沿用。
+- 狀態：📝 待實作
+- 證據：
+
+## Phase 3 — 切換到 `node:sqlite`、移除依賴、遷移腳本
+
+### Task 3.1 — 薄層改接 `node:sqlite`
+- 產出與範圍：`connection.ts` 改用 `DatabaseSync`。
+  - 連線狀態改看 `isOpen`。
+  - `fileMustExist` 改成開啟前檢查檔案存在。
+  - `runTransaction` 改以 `BEGIN` 或 `BEGIN IMMEDIATE` 加 `COMMIT`／`ROLLBACK` 實作，巢狀呼叫依 Task 1.2 的結論處理。
+  - `isBusyError` 改看 Task 1.2 確認的欄位。
+  - `scripts/build.mjs` 拿掉 `external: ['better-sqlite3']`。
+- 相依：Task 2.2
+- 驗收編號：支援 SCN-002
+- 完成判準：
+  - `tests/` 的連線池測試先紅後綠：關閉池中的連線後再取，應得到新連線。照搬 `!db.open` 時紅，改看 `isOpen` 後綠。
+  - Task 2.2 的 `runTransaction` 單元測試在新驅動下全綠。
+  - `pnpm run check`、`pnpm run build`、`bash scripts/test-smoke.sh` 通過。
+- 驗證：外層全量回歸由 Task 3.6 負責；這一層用單元測試的紅綠燈。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 3.2 — CLI 入口只抑制 SQLite 的 ExperimentalWarning
+- 產出與範圍：依 Task 1.2 第 10 項的結論，在 `src/cli.ts`（打包後的 `dist/cli.mjs`）載入 `node:sqlite` 之前，只過濾 SQLite 的實驗性警告。腳本加 stderr 斷言。
+- 相依：Task 3.1
+- 驗收編號：SCN-004（責任）
+- 完成判準：
+  - 紅燈：Task 3.1 之後、這個 Task 之前，`memoria recall --json`、`memoria brief`、`memoria repo status --json` 的 stderr 出現 SQLite 警告，斷言失敗。
+  - 綠燈：三個命令的 stdout 可解析（brief 為預期文字），stderr 不含 SQLite 警告。
+  - 同一次執行用 `NODE_OPTIONS` 或測試鉤子觸發另一個警告，stderr 仍然看得到它。
+- 驗證：CLI 外層測試涵蓋整個可觀察行為，單迴圈合併：過濾邏輯只有這一個出口，沒有另一層保障需要分開驗。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 3.3 — 測試腳本與 driver 改用 `node:sqlite`
+- 產出與範圍：`scripts/test-*.sh` 與 `scripts/*-driver.mts` 裡 15 處直接載入 `better-sqlite3` 的檢查段，改用 `node:sqlite`，可以抽成共用 helper。
+- 相依：Task 3.1
+- 驗收編號：支援 SCN-002
+- 完成判準：`grep -rn better-sqlite3 scripts/` 只剩發行與打包相關的說明。每支被改的腳本在新驅動下通過；每支抽一條改過的斷言故意改壞，確認仍會失敗。
+- 驗證：測試碼遷移不改變產品行為；以「改壞會紅」確認斷言仍有效，避免假綠燈。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 3.4 — 技能腳本改用 `node:sqlite`（TBD-4）
+- 產出與範圍：`skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` 與 `update-mcp-sync-state.mjs` 改用 `node:sqlite`，唯讀開啟改用 `readOnly`，並套用 Task 3.2 的警告過濾。過濾邏輯要能讓兩支腳本直接使用，不經過 `dist/cli.mjs`。
+- 相依：Task 3.2
+- 驗收編號：支援 SCN-003
+- 完成判準：
+  - 紅燈：在解析不到 `better-sqlite3` 的環境執行兩支腳本，載入失敗。
+  - 綠燈：改完後在同一環境產出 payload、推進同步游標，stderr 不含 SQLite 警告。
+  - `test-repo-promotion.sh` 的既有呼叫通過。
+- 驗證：腳本層外部行為測試，單迴圈：腳本沒有獨立的單元層。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 3.5 — 移除依賴、調整版本門檻與打包
+- 產出與範圍：
+  - `package.json`：移除 `better-sqlite3` 與 `@types/better-sqlite3`，`engines.node` 改為 `>=22.13`，更新 lockfile。
+  - `src/cli/preflight.ts` 與 `install.sh` 的版本檢查改為 22.13。
+  - `scripts/package-release-artifacts.sh` 移除 `node_modules/better-sqlite3` 的搬運與檢查。
+  - `Dockerfile` 移除編譯 native addon 的需求。
+  - `.github/workflows/ci.yml` 的 `node18-smoke` 改成 Node 22.13 的最低版本 smoke。
+- 相依：Task 3.1、3.3、3.4
+- 驗收編號：支援 SCN-003
+- 完成判準：
+  - preflight 版本檢查先紅後綠：Node 20 的版本字串在改動前判 pass、改動後判 fail；22.13 判 pass。
+  - `install.sh` 對 Node 20 的拒絕訊息改為 22.13。
+  - `pnpm install --frozen-lockfile`、`pnpm run check`、`pnpm run build`、`pnpm run release:package` 通過。
+  - 打包內容與 `node_modules` 不含 `better-sqlite3`。
+- 驗證：版本檢查用 `tests/` 單元測試；打包用腳本檢查與 tar 清單。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 3.6 — 全量回歸與既有資料庫相容
+- 產出與範圍：用 v1.41.2 的 CLI（better-sqlite3）建立含資料的 `sessions.db`，再用新版讀取、寫入並執行 `verify`；跑 CI 全部測試組。
+- 相依：Task 3.2、3.5
+- 驗收編號：SCN-002（責任）
+- 完成判準：
+  - 舊資料庫不需重建即可讀寫，`verify` 通過，記憶筆數與 recall 結果和舊版一致。
+  - `pnpm run test:unit`、CI 五組（core、adapters、wiki、http-mcp、repo）、npm-install 組與新的最低版本 smoke 全綠，含 issue-33 跨程序租約與 Daily 併發測試。
+  - 推送後 GitHub Actions 全部 job 綠。
+- 驗證：全量回歸作外層證據；各 Task 的單元測試已覆蓋底層，這裡不另加重複紅燈。
+- 狀態：📝 待實作
+- 證據：
+
+## Phase 4 — 無編譯工具鏈安裝驗證與常青文件
+
+### Task 4.1 — 安裝與發行驗證
+- 產出與範圍：
+  - 執行 `scripts/test-npm-install.sh` 與 `scripts/test-no-clone-install.sh`。
+  - 在沒有 python3、make、g++ 的 Node 22 環境（例如 `node:22-slim` 容器）安裝打包出的 tarball，跑 smoke 與兩支技能腳本。
+- 相依：Task 3.6
+- 驗收編號：SCN-003（責任）
+- 完成判準：
+  - 兩支安裝腳本 exit 0。
+  - 無工具鏈環境裡先確認 `g++`、`make`、`python3` 都不存在，安裝與 smoke 仍通過。
+  - 兩支技能腳本產出 payload、推進游標，stderr 不含 SQLite 警告。
+  - `dist/cli.mjs` 與獨立發布包 grep 不到 `better-sqlite3`。
+- 驗證：安裝層外部行為證據；先確認環境確實沒有工具鏈（反向自檢），避免在有工具鏈的環境誤判通過。
+- 狀態：📝 待實作
+- 證據：
+
+### Task 4.2 — 常青文件與 CHANGELOG
+- 產出與範圍：
+  - 同步 Node 門檻（22.13）、零編譯安裝與依賴說明：`README.md`、`README.zh-TW.md`、`SPEC.md`、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`docs/MCP_INTEGRATION.md`、`AGENTS.md`（Stack、Environment、node18-smoke 說明）。
+  - `skills/memoria-memory-sync/references/REFERENCE.md` 第 9 行的 DB 驅動。issue-47 也會改這個檔的其他段落，合併時注意衝突。
+  - `CHANGELOG.md` 的 `[Unreleased]` 記 breaking change（`engines.node`），對應 TBD-1 的 major bump。
+- 相依：Task 3.5（可與 Task 4.1 並行）
+- 驗收編號：支援 SCN-003
+- 完成判準：`pnpm run release:docs-check` 通過；在常青文件中 grep `better-sqlite3`、`>=18`、`Node.js >= 18` 等字樣，只剩歷史紀錄（CHANGELOG 舊版本、issue 文件）。
+- 驗證：文件類等價證據。
+- 狀態：📝 待實作
+- 證據：
 
 ## 使用方式對照
 
@@ -54,12 +211,12 @@
 | --- | --- |
 | SCN-001 | 契約探測 Spike：獨立腳本實測 FTS5 `trigram`、`bm25()`、雙進程 `BEGIN IMMEDIATE`、`null`-prototype row 與 stderr 警告 |
 | SCN-002 | 全量回歸測試：舊版 DB 兼容性 + CI 5 大測試組（含 `test-migrations.sh`、`test-repo-edge.sh`、`test-cli-memory.sh`、`test-http-api.sh`、`test-memory-browser.sh`） |
-| SCN-003 | 打包與安裝契約：`pnpm run build`、`test-npm-install.sh`、`test-no-clone-install.sh`、無 C++ 工具鏈環境驗證 |
+| SCN-003 | 打包與安裝契約：`pnpm run build`、`test-npm-install.sh`、`test-no-clone-install.sh`、無 C++ 工具鏈環境驗證，含兩支技能腳本 |
 | SCN-004 | CLI 輸出契約：驗證主要 `--json` 命令 stdout 解析與 stderr 潔淨度 |
 
 ## 檢查清單
 - [ ] Phase 1 探測報告與 Go / Hold 結論已記錄並獲使用者確認
-- [ ] `engines.node` 升級門檻與 semver 策略已拍板
+- [x] `engines.node` 升級門檻與 semver 策略已拍板（TBD-1：`>=22.13`，major bump）
 - [ ] 既有 v1.41.x SQLite 檔案無損相容
 - [ ] CI 5 大測試組與安裝測試全綠
 - [ ] 常青文件已同步 Node 版本門檻與安裝說明
