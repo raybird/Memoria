@@ -1,0 +1,135 @@
+# Issue 46 - 評估並規劃以 Node 原生 `node:sqlite` 取代 `better-sqlite3`（消除 C++ Native Addon 發行依賴）
+
+## 文件清單
+- [requirement-analysis.md](./requirement-analysis.md)
+- [technical-analysis.md](./technical-analysis.md)
+- [implementation-plan.md](./implementation-plan.md)
+
+## 概述
+
+目前 Memoria 已透過 `esbuild` 將整個 CLI、HTTP API 與離線 Web 工作台打包為單一 `dist/cli.mjs`（1.3 MB），但核心唯一的原生依賴 `better-sqlite3` 仍是 C++ native addon（`scripts/build.mjs` 標記為 `external`）。這造成兩項長期發行摩擦：
+1. 外部使用者透過 `npm install -g @raybird.chen/memoria` 在不同 Node 主版本（18 / 20 / 22 / 24）或缺少預編譯 binary 的環境下，容易卡在 `node-gyp` / `python3` / `make` / `g++` 編譯階段。
+2. 獨立安裝包（`scripts/package-release-artifacts.sh`）與 Docker 映像都必須額外搬運對應平台與 Node ABI 的 `node_modules/better-sqlite3`。
+
+此外，2026-12-04 實查程式碼確認：原先在 `SPEC.md` §119 記載為「v1 已知限制」的跨進程並發寫入，`repo sync` 租約與 Daily 筆記併發已於 [issue-33](../issue-33/README.md) 實作（`src/core/db/git-sync-lease.ts`、`git_sync_leases` 表、`BEGIN IMMEDIATE`、`SQLITE_BUSY_TIMEOUT_MS = 5000`）。本 issue 聚焦於**驗證並規劃以 Node 原生 `node:sqlite`（`DatabaseSync`）取代 `better-sqlite3`**，確保既有的跨進程交易語意、FTS5 `trigram` 檢索與零回歸相容性成立，並順帶清理 `SPEC.md` 過時的跨進程陳述。
+
+不做：
+- 不改變 SQLite 檔案格式與 30 張表（29 張一般表與 1 張 FTS5 虛擬表）之 schema（既有 `~/.memoria/.memory/sessions.db` 必須直接相容可讀寫）。
+- 不改變任何 CLI 命令名稱、旗標、JSON 回應結構或 HTTP API 契約。
+- 在風險探測（Phase 1）尚未取得相容性證據且關鍵決策（TBD-1～3）尚未核准前，不直接移除 `better-sqlite3`。
+
+## 快速導覽
+
+### 當前流程
+`package.json` 依賴 `better-sqlite3`（C++ native addon）→ `scripts/build.mjs` 將其排除於 bundle 之外 → 安裝／獨立發布包皆須綁定平台與 Node ABI 的 `better-sqlite3` binary。
+
+### 遷移後流程（目標態，待 Phase 1 探測與 TBD 核准）
+`src/core/db/` 透過薄型 SQLite 封裝呼叫 Node 內建 `node:sqlite`（`DatabaseSync`）→ `dist/cli.mjs` 不再外部依賴任何 native addon → `npm install -g` 與獨立安裝包達成零 C++ 編譯依賴的純 JS 交付。
+
+## 關鍵差異
+
+| 項目 | 變更前 (`better-sqlite3`) | 變更後 (`node:sqlite`，目標態) |
+| --- | --- | --- |
+| Runtime 依賴 | `better-sqlite3`、`commander`、`zod`（含 C++ native addon） | `commander`、`zod`（純 JS，零 native addon） |
+| 最低 Node 版本需求 | `>=18` | 依 TBD-1 決定（`>=22.13` 或 `>=24`；屬 major/minor 相容決策） |
+| 交易呼叫方式 | 27 處直接呼叫 `db.transaction(fn)` / `.immediate()` | 透過統一 helper 封裝 `BEGIN` / `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` |
+| Row 物件原型 | 一般 `Object` | `node:sqlite` 預設回傳 `Object.create(null)`（需確認是否轉普通物件或全面相容） |
+| 獨立安裝包內容 | 需打包 `node_modules/better-sqlite3`（綁平台與 ABI） | 不需打包任何 native module |
+
+## 涉及檔案
+
+```text
+src/core/db/
+├── connection.ts          # 可改：連線建立、pool、busy_timeout 與 transaction helper
+├── schema.ts              # 可改：initDatabase 改走統一連線封裝
+├── verify.ts              # 可改：唯讀獨立連線開啟與跨進程快取防線驗證
+└── *.ts (9 個型別引用檔)   # 可改：import type 改指內部 DbConnection 型別
+src/core/recall-vector.ts  # 檢核：NOT INDEXED 與 FTS5/libSQL 互動註記與行為不變
+Dockerfile                 # 可改：基底 node:22-slim，pnpm install 時會編譯 better-sqlite3
+scripts/
+├── build.mjs              # 可改：移除 external: ['better-sqlite3']
+├── package-release-artifacts.sh  # 可改：移除 better-sqlite3 產物搬運與檢查
+└── test-*.sh / *-driver.mts (15+ 檔) # 可改：直接 require('better-sqlite3') 的檢查段改用 node:sqlite 或共用 helper
+package.json               # 可改：更新 engines.node、移除 better-sqlite3 與 @types/better-sqlite3
+SPEC.md / README*.md / docs/INSTALL.md / docs/OPERATIONS.md / AGENTS.md  # 常青文件同步（含補齊 SPEC.md §119 過時跨進程描述）
+skills/memoria-vector/     # 不可觸及：外部 libSQL 語意檢索 helper 不屬本 issue 範圍
+```
+
+## Gherkin 驗收劇本
+
+```gherkin
+Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約相容
+
+  @SCN-001
+  Scenario: 相容性探測確認 node:sqlite 滿足 Memoria 全部 SQLite 契約
+    Given 目標最低支援 Node 版本環境
+    When 執行相容性探測腳本驗證 FTS5 trigram、bm25()、WAL、busy_timeout、BEGIN IMMEDIATE 跨進程原子搶鎖與 null-prototype row 行為
+    Then 所有探測項目皆通過並留存可重跑證據
+    And 明確記錄 ExperimentalWarning 狀態與對 --json / stderr 契約的影響
+
+  @SCN-002
+  Scenario: 遷移後核心記憶、Git-Aware、Wiki 與跨進程租約行為零回歸
+    Given 一個既有 v1.41.x schema 建立的 sessions.db
+    When 切換至 node:sqlite 並執行 CI 全部測試組（core、adapters、wiki、http-mcp、repo）
+    Then 舊資料庫無需重建即可直接讀寫與通過 verify
+    And 所有 CI 測試組全數通過，包含 issue-33 跨進程 repo sync 租約與 Daily 併發測試
+
+  @SCN-003
+  Scenario: 建置與發行產物不再依賴 better-sqlite3 native addon
+    Given 已移除 package.json 與 scripts/build.mjs 的 better-sqlite3 依賴
+    When 執行 pnpm run check、pnpm run build、scripts/test-npm-install.sh 與 scripts/test-no-clone-install.sh
+    Then dist/cli.mjs 與獨立發布包不含 better-sqlite3
+    And 在無編譯工具鏈（無 python3/make/g++）的目標 Node 環境可安裝並通過 smoke 驗證
+
+  @SCN-004
+  Scenario: CLI 輸出契約不受 ExperimentalWarning 污染
+    Given 在目標最低支援 Node 版本上執行 memoria CLI
+    When 執行 memoria recall --json、memoria brief 與 memoria repo status --json
+    Then stdout 為合法 JSON（或預期文字格式）且 stderr 不含未預期的 SQLite ExperimentalWarning
+```
+
+## Gherkin 核准紀錄
+- **核准 commit**: `待提交`
+- **核准來源**: 2026-12-04 使用者要求為 Memoria 評估建議 2 建立本地 issue；本 issue 屬高風險架構遷移，需先確認 TBD-1～3 並核准 Phase 1 探測與驗收劇本後才進行細化與實作。
+
+| Scenario | 核准日期 | 狀態 |
+| --- | --- | --- |
+| SCN-001 | - | 待核准 |
+| SCN-002 | - | 待核准 |
+| SCN-003 | - | 待核准 |
+| SCN-004 | - | 待核准 |
+
+## 重構步驟概要
+1. ⏳ **Phase 1（首要風險驗證）：`node:sqlite` 契約探測與決策拍板** — 待核准（對應 SCN-001、SCN-004）
+2. ⏳ **Phase 2：收斂 `src/core/db/` 連線與交易薄層封裝** — 待核准（對應 SCN-002）
+3. ⏳ **Phase 3：切換至 `node:sqlite` 並遷移測試腳本與建置打包** — 待核准（對應 SCN-002、SCN-003、SCN-004）
+4. ⏳ **Phase 4：跨平台安裝驗證與常青文件同步（含 `SPEC.md` §119 修正）** — 待核准（對應 SCN-003）
+
+## 風險與首要驗證
+
+- **最大風險**：(1) `node:sqlite` 與 `better-sqlite3` 在交易包裝（27 處 `.transaction()` / `.immediate()`）、`timeout` / `busy_timeout` 跨進程鎖行為、`verify.ts` 連線快取防線、`null`-prototype row 序列化與 `ExperimentalWarning` stderr 輸出上的細微差異導致隱性回歸；(2) 調升 `engines.node`（目前為 `>=18`）屬於對既有使用者的破壞性版本需求變更。
+- **風險等級與理由**：High — 牽動整個系統的唯一真相來源持久化引擎（30 張表）、跨進程同步原子性、全套 36 支測試與 npm / 獨立安裝包發行契約。
+- **首要驗證**：建立獨立相容性探測（Phase 1 Spike），在不修改產品主路徑的前提下，於目標 Node 版本實測：FTS5 `trigram` + `bm25()`、WAL、`PRAGMA busy_timeout = 5000` + `BEGIN IMMEDIATE` 雙進程競爭、`Object.create(null)` row 在 `zod`/JSON/UI 的相容性，以及 `ExperimentalWarning` 出現條件與抑制方式。
+- **選擇理由**：任何一項底層契約不成立（例如 `ExperimentalWarning` 無法在 Node 22 乾淨處理、或跨進程鎖退化）都會直接決定要「立即遷移」還是「延後至 Node 24 LTS 成為最低支援版本」，屬於最能一次降低最大風險的契約探測。
+- **完成證據**：可重跑的探測腳本與輸出紀錄，逐項對照 6 項底層能力通過／受限結果，並據此形成 Go / Hold 決策。
+
+## 待確認事項
+
+| 編號 | 事項 | 狀態 | 影響 |
+| --- | --- | --- | --- |
+| TBD-1 | 最低支援 Node 版本門檻：`>=22.13`（需評估 Node 22 下 `ExperimentalWarning` 處理方式，本機 22.20.0 與 22.23.2 都會印）或直接對齊 `>=24`（Node 24 下 `node:sqlite` 的穩定度與警告本機沒有 Node 24、未實查，Phase 1 確認）。Node 18 與 20 都已過官方維護期，Node 20 根本沒有 `node:sqlite`；兩者都是調升 `engines.node`，屬 major bump | 待確認 | 影響 `SCN-001`、`SCN-003`、`SCN-004`、`package.json` 與是否發佈 `v2.0.0` |
+| TBD-2 | 實作策略選擇：方案 A「先做 Phase 1 探測，通過後直接以 `node:sqlite` 取代 `better-sqlite3`」（建議，維持單一實作零維護負擔），或方案 B「抽象雙後端 adapter 讓兩者並存一段過渡期」 | 待確認 | 影響 Phase 2～3 架構與 `technical-analysis.md` 選型拍板 |
+| TBD-3 | `SPEC.md` §119 過時的跨進程限制陳述（已於 `issue-33` 實作）是否在本 issue 順手同步，或另做單獨文件微調先行修正 | 待確認 | 影響 Phase 4 常青文件範圍 |
+
+## Timeline
+
+| 日期 | 異動 |
+| --- | --- |
+| 2026-12-04 | 依 Memoria 技術評估建議 2 建立 issue 草案與分析／計畫文件；實查確認 `repo sync` 跨進程鎖已於 `issue-33` 完成，本 issue 聚焦 `node:sqlite` 遷移評估與規劃；待確認 TBD-1～3 並核准 Phase 1 探測與驗收劇本 |
+| 2026-12-04 | 盤點核對：表數更正為 30 張、測試腳本 36 支、腳本直接載入 better-sqlite3 為 15 處；新增 db.open 在 node:sqlite 是方法、會讓連線池判斷靜默失效，src 沒有 db.pragma 呼叫，Dockerfile 列入涉及檔案（細節見技術分析第五節） |
+
+---
+**建立日期**: 2026-12-04  
+**分級**: Large  
+**風險**: High\
+**狀態**: 待核准

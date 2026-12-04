@@ -1,0 +1,117 @@
+# Issue 45 - 建立 `node:test` + `tsx` TypeScript 測試入口（漸進轉型）
+
+## 文件清單
+- [implementation-plan.md](./implementation-plan.md)
+
+## 概述
+
+目前本 repo 沒有單元／整合測試框架，36 支 `scripts/test-*.sh` 與 7 支 `scripts/*-driver.mts` 維護（2026-12-04 實查合計 9,375 行，單檔最大 `test-vector-recall.sh` 達 66 KB）。這種做法在黑箱端到端契約上有效，但對純函式、邊界條件與新模組而言，Bash 測試除錯慢、跨平台脆弱且維護成本持續上升。
+
+`package.json` 已具備 `tsx`（`^4.20.4`），CI 與維護者本機皆運行 Node 22（內建 `node:test` 與 `node:assert/strict`），可在**不新增任何套件或測試框架依賴**的前提下，建立原生 TypeScript 測試入口，供後續新功能與 bug 修正優先採用。
+
+本 issue 的最小範圍：
+- 建立 `package.json` 的 TypeScript 測試命令（以 `node --import tsx --test` 執行），納入 `tsc --noEmit` 型別檢查。
+- 納入 1 組低風險示範測試（以既有 `src/core/utils.ts` 純函式或遷移 `scripts/pure-fn-driver.mts` 為候選，見待確認事項 TBD-2），並接入 `.github/workflows/ci.yml`。
+- 同步更新 `AGENTS.md` 與 `docs/agents/project.md` 的測試指引，明確區分「新測試走 `node:test`」與「既有端到端／非侵入契約留在 `scripts/test-*.sh`」。
+
+不做：
+- 不重寫既有的 `scripts/test-*.sh`（除若確認要遷移的單一純函式入口外，其餘腳本維持原樣全綠）。
+- 不引入 Jest、Vitest 等第三方測試框架（遵守 `docs/agents/project.md` 零新增工具依賴 gate）。
+- 不改動任何 CLI 行為、SQLite schema 或 runtime 產物（`dist/cli.mjs`）。
+
+## 快速導覽
+
+### 當前流程
+新增任何邏輯或純函式測試 → 撰寫或擴充 `scripts/test-*.sh`（或包一層 `.sh` 呼叫 `tsx scripts/*-driver.mts`）→ 手動掛入 `.github/workflows/ci.yml` 與 `AGENTS.md` 清單。
+
+### 調整後流程
+新功能／純函式／模組測試 → 直接在統一測試目錄撰寫 `*.test.ts`（使用 `node:test` + `node:assert/strict`）→ 執行 `pnpm run test:unit` 一次跑完，CI 自動發現並執行；大型跨進程／CLI 打包／非侵入契約測試維持在 `scripts/test-*.sh`。
+
+## 關鍵差異
+
+| 項目 | 變更前 | 變更後 |
+| --- | --- | --- |
+| 單元／模組測試寫法 | 無統一框架，需寫 Bash 腳本或自寫 `*-driver.mts` 搭配包裝 `.sh` | 使用 Node 內建 `node:test` + `tsx` 撰寫 `*.test.ts` |
+| 新增依賴 | 無 | 無（沿用 Node 22 內建與既有 `tsx`） |
+| 測試執行與發現 | 逐支在 CI `case` 手動列舉腳本名 | `pnpm run test:unit` 自動執行所有 `*.test.ts` |
+| 既有 `scripts/test-*.sh` | 36 支全部在 CI 執行（5 個 E2E 組 32 支、npm-install 3 支、release 1 支） | 保留運作，不強迫一次性改寫 |
+
+## 涉及檔案
+
+```text
+package.json                        # 可改：新增 test:unit script（不加新套件）
+tsconfig.json                       # 可改：依 TBD-1 決定是否納入 tests/**/*.ts 型別檢查
+tests/                              # 新增（依 TBD-1）：TypeScript 測試目錄與首支 *.test.ts
+.github/workflows/ci.yml            # 可改：串入 pnpm run test:unit
+AGENTS.md                           # 常青文件：更新測試指令與新測試寫法指引
+docs/agents/project.md              # 常青文件：更新測試策略說明
+src/                                # 不可觸及：本 issue 不改動任何產品程式碼
+scripts/test-*.sh                   # 不可觸及（除 TBD-2 若核准轉遷 pure-fn 外）
+```
+
+## Gherkin 驗收劇本
+
+```gherkin
+Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
+
+  @SCN-001
+  Scenario: 單一命令執行 TypeScript 測試並零新增依賴
+    Given 本 repo 未新增任何 runtime 或 dev 測試框架套件
+    When 執行 pnpm run test:unit
+    Then 命令以 0 結束並回報所有 *.test.ts 案例通過
+    And 執行 pnpm run check 時測試檔一併通過 TypeScript 型別檢查
+
+  @SCN-002
+  Scenario: 測試失敗時清楚回報失敗案例並以非零結束
+    Given 一支 *.test.ts 內含故意失敗的斷言
+    When 執行 pnpm run test:unit
+    Then 命令以非 0 結束
+    And 輸出明確指出失敗的測試名稱與斷言差異
+
+  @SCN-003
+  Scenario: CI 納入 TypeScript 測試且不影響既有腳本與打包產物
+    Given .github/workflows/ci.yml 已加入 TypeScript 測試步驟
+    When 執行靜態檢查、pnpm run build、pnpm run test:unit 與既有 smoke/pure-functions 測試
+    Then 所有檢查皆以 0 結束
+    And dist/cli.mjs 不包含任何測試檔案內容
+```
+
+## Gherkin 核准紀錄
+- **核准 commit**: `待提交`
+- **核准來源**: 2026-12-04 使用者要求為 Memoria 評估建議 1「測試漸進轉型」建立本地 issue；具體驗收劇本與設計細節待使用者確認後核准。
+
+| Scenario | 核准日期 | 狀態 |
+| --- | --- | --- |
+| SCN-001 | - | 待核准 |
+| SCN-002 | - | 待核准 |
+| SCN-003 | - | 待核准 |
+
+## 重構步驟概要
+1. ⏳ **步驟 1：確認 TBD-1～3 並核准驗收劇本** — 待核准
+2. ⏳ **步驟 2：建立測試入口、型別檢查與首支示範 `*.test.ts`** — 待核准（對應 SCN-001、SCN-002）
+3. ⏳ **步驟 3：接入 CI 與更新常青文件並跑回歸驗證** — 待核准（對應 SCN-003）
+
+## 風險與首要驗證
+
+**風險**: Low — 不更動任何產品程式碼與既有 36 支端到端測試腳本，僅新增開發／CI 測試入口；依一般相依順序實作與驗證即可。
+
+## 待確認事項
+
+| 編號 | 事項 | 狀態 | 影響 |
+| --- | --- | --- | --- |
+| TBD-1 | 測試檔放置位置：`tests/**/*.test.ts`（建議，與 `src/` 隔離，另於 `tsconfig.json` 或 `tsconfig.test.json` 納入型別檢查）或 `src/**/*.test.ts` | 待確認 | 影響 `SCN-001` 與 `tsconfig.json` 設定 |
+| TBD-2 | 首支示範測試來源：新增獨立示範測試檔（建議，零動既有腳本）或將 `scripts/pure-fn-driver.mts`（22.9 KB）直接轉遷為 `tests/pure-functions.test.ts` 並保留舊入口相容 | 待確認 | 影響 `SCN-001`、`SCN-003` 與 `scripts/test-pure-functions.sh` 是否異動 |
+| TBD-3 | CI 執行位置：掛在 `.github/workflows/ci.yml` 的 `static` job（建議，免額外 runner 啟動秒數）或 `test` matrix 新增 `unit` group | 待確認 | 影響 `SCN-003` 與 CI 執行結構 |
+
+## Timeline
+
+| 日期 | 異動 |
+| --- | --- |
+| 2026-12-04 | 依 Memoria 技術評估建議 1 建立 issue 草案與初始計畫，待確認 TBD-1～3 並核准 SCN-001～003 |
+| 2026-12-04 | 盤點核對：測試腳本數更正為 36 支；node:test 屬 Node 內建，不違反 project.md 不新增測試框架的 gate；--test 的路徑萬用字元要 Node 21 起才支援，test:unit 不能掛進 node18-smoke（細節見實作計畫） |
+
+---
+**建立日期**: 2026-12-04  
+**分級**: Medium  
+**風險**: Low\
+**狀態**: 待核准
