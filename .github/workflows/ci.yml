@@ -37,6 +37,9 @@ jobs:
       - name: Verify dist CLI entrypoint
         run: node dist/cli.mjs --help
 
+      - name: Unit tests
+        run: pnpm run test:unit
+
       - name: Validate install script syntax
         run: bash -n install.sh
 

@@ -30,18 +30,21 @@
 
 > `SCN-001`～`SCN-003` 已於 2026-12-04 核准，`TBD-1`～`TBD-3` 已定案（見 [README.md](./README.md)）。
 
-1. ⏳ **步驟 1：建立測試入口與型別檢查設定**（對應 `SCN-001`）
+1. ✅ **步驟 1：建立測試入口與型別檢查設定**（對應 `SCN-001`）
    - 相依：驗收劇本與 `TBD-1` 核准。
    - 產出：`package.json` 新增 `test:unit`、`tsconfig` 納入測試目錄檢查。
    - 完成判準：`pnpm run check` 與 `pnpm run test:unit` 在乾淨環境（不帶外部 `MEMORIA_*` / `LIBSQL_URL` 環境變數）可正確啟動。
-2. ⏳ **步驟 2：撰寫首支示範 `*.test.ts` 並驗證紅綠燈行為**（對應 `SCN-001`、`SCN-002`）
+   - 完成證據（2026-12-04）：`package.json` 新增 `"test:unit": "node --import tsx --test \"tests/**/*.test.ts\""`；`tsconfig.json` 的 include 加 `tests/**/*.ts`。紅燈：改動前 `pnpm run test:unit` exit 1（沒有這個 script）。型別檢查涵蓋 `tests/`：在測試檔加一行 `const typeProbe: number = 'x'`，`pnpm run check` exit 2 並報 `tests/utils.test.ts(61,7): error TS2322`；同一行在拿掉 include 的 tsconfig 下 exit 0（對照組），證實是 include 讓 tsc 檢查測試檔。`pnpm-lock.yaml` 無變動，`package.json` 只新增一行 script，沒有新增依賴。所有命令都加 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME`。
+2. ✅ **步驟 2：撰寫首支示範 `*.test.ts` 並驗證紅綠燈行為**（對應 `SCN-001`、`SCN-002`）
    - 相依：步驟 1、`TBD-2` 核准。
    - 產出：`tests/` 內首支純函式 `*.test.ts`。
    - 完成判準：故意破壞一條斷言時 `pnpm run test:unit` 回傳非 0 且印出明確測試名與 diff（紅燈）；還原後全部通過（綠燈）。
-3. ⏳ **步驟 3：接入 CI、驗證打包隔離與更新常青文件**（對應 `SCN-003`）
+   - 完成證據（2026-12-04）：`tests/utils.test.ts` 測 `src/core/utils.ts` 裡現有 driver 都沒測到的 `stableStringify`、`parseTopKOption`、`parseDaysOption`、`inDateRange`（以 grep `scripts/*.mts`、`scripts/*.sh` 確認沒有引用），4 個 suite 12 項，期望值依函式定義手推。綠燈：`pnpm run test:unit` exit 0，`# pass 12`、`# fail 0`。紅燈：把 `stableStringify([3, 1, 2])` 的期望改成 `'[1,2,3]'`，exit 1，輸出 `not ok 2 - keeps array order and leaves scalars as JSON`、`not ok 1 - stableStringify`，並列出 `expected: '[1,2,3]'`、`actual: '[3,1,2]'`；還原後回到全綠。精煉：測試檔只用 `node:test` 與 `node:assert/strict`，`parseTopKOption` 的五個拒絕值以迴圈產生案例，沒有可再簡化之處。
+3. ✅ **步驟 3：接入 CI、驗證打包隔離與更新常青文件**（對應 `SCN-003`）
    - 相依：步驟 2、`TBD-3` 核准。
    - 產出：`.github/workflows/ci.yml`、`AGENTS.md`、`docs/agents/project.md` 更新。
    - 完成判準：`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`、`bash scripts/test-pure-functions.sh`、`bash scripts/test-smoke.sh` 全數以 0 結束，且 `dist/cli.mjs` 不含測試標記字串。
+   - 完成證據（2026-12-04）：`.github/workflows/ci.yml` 的 `static` job（Node 22）在 `Verify dist CLI entrypoint` 之後加 `Unit tests` 步驟（`Build dist artifact` 這段在 5 個 job 都有，所以錨在 static 獨有的 `Validate install script syntax` 之前），yaml 解析通過。`AGENTS.md`：命令清單、單測指引（寫法、單檔執行、Node 21 起才展開萬用字元所以不進 `node18-smoke`、端到端契約留在腳本）、CI Parity 第 5 步、Definition of Done 各加一項，Last verified 更新為 2026-12-04。`docs/agents/project.md`：測試說明、完成定義改為六項、新增測試腳本那列註明 `tests/**/*.test.ts` 自動發現、依賴 gate 註明 `node:test` 不算新增。`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`、`bash -n install.sh`、`pnpm run release:docs-check`、`bash scripts/test-pure-functions.sh`、`bash scripts/test-smoke.sh`、`bash scripts/test-npm-install.sh` 都 exit 0。`grep -c` 測試字串（`orders object keys`、`node:test`）在 `dist/cli.mjs` 為 0；npm 套件的 `files` 白名單不含 `tests/`。CHANGELOG 不記：只動開發與 CI，使用者拿到的產物不變（既有 test-pure-functions 也沒記）。
 
 ## 使用方式對照
 
@@ -60,8 +63,8 @@
 | SCN-003 | 回歸與靜態檢查：CI workflow 檢視、`pnpm run build`、`dist/cli.mjs` 內容隔離檢查與既有 smoke 測試全綠 |
 
 ## 檢查清單
-- [ ] 未新增任何 runtime 或 dev 測試框架套件
-- [ ] `pnpm run check` 涵蓋 `src/` 與新測試目錄
-- [ ] `pnpm run test:unit` 在乾淨環境全綠
-- [ ] `.github/workflows/ci.yml`、`AGENTS.md`、`docs/agents/project.md` 已同步更新
-- [ ] 既有 `scripts/test-*.sh` 未被破壞
+- [x] 未新增任何 runtime 或 dev 測試框架套件
+- [x] `pnpm run check` 涵蓋 `src/` 與新測試目錄
+- [x] `pnpm run test:unit` 在乾淨環境全綠
+- [x] `.github/workflows/ci.yml`、`AGENTS.md`、`docs/agents/project.md` 已同步更新
+- [x] 既有 `scripts/test-*.sh` 未被破壞

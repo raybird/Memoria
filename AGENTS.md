@@ -2,7 +2,7 @@
 
 Shared guidance for coding agents operating in this repository. `CLAUDE.md` imports this file with `@AGENTS.md`; maintain common rules here and Claude-specific additions in `CLAUDE.md`.
 
-Last verified: 2026-10-26 for the CI command list and local UI references against `.github/workflows/ci.yml` and the issue-30 implementation.
+Last verified: 2026-12-04 for the CI command list against `.github/workflows/ci.yml` (issue-45 unit-test step); local UI references last checked 2026-10-26 against the issue-30 implementation.
 
 ## Project Snapshot
 
@@ -46,6 +46,7 @@ There is an optional distribution build step and no dedicated ESLint/Prettier co
 - Type check (primary static check): `pnpm run check`
 - Direct type check equivalent: `pnpm exec tsc --noEmit`
 - Build distributable CLI artifact: `pnpm run build`
+- Unit tests (`tests/**/*.test.ts`, Node's built-in `node:test` run through `tsx`): `pnpm run test:unit`
 - Validate shell script syntax: `bash -n install.sh`
 - Smoke/integration test: `bash scripts/test-smoke.sh`
 
@@ -117,7 +118,9 @@ This repo currently has explicit runtime and wiki test scripts:
 - Run promotion + recall provenance + HTTP repos test: `bash scripts/test-repo-promotion.sh`
 - Run shallow/worktree/prune edge test: `bash scripts/test-repo-edge.sh`
 - Run non-invasive acceptance test: `bash scripts/test-repo-noninvasive.sh`
-- There is no unit-test framework (no Jest/Vitest/Pytest config present).
+- Unit tests: write new pure-function and module tests as `tests/**/*.test.ts` with `node:test` and `node:assert/strict`; `pnpm run test:unit` finds them, so neither CI nor this list needs a new entry. Run one file with `node --import tsx --test tests/<name>.test.ts`. `tsconfig.json` includes `tests/`, so `pnpm run check` type-checks them. No Jest/Vitest — `node:test` is built into Node.
+- Keep cross-process, CLI-bundle, install and non-invasive contracts in `scripts/test-*.sh`; the existing scripts stay as they are.
+- `node --test` expands the `tests/**` glob only on Node 21+, so `test:unit` runs in the Node 22 static job, never in `node18-smoke`.
 - For focused verification, run one CLI flow manually:
   - `TMP=$(mktemp -d)`
   - `MEMORIA_HOME="$TMP" ./cli init`
@@ -131,8 +134,9 @@ Mirror `.github/workflows/ci.yml`: run static checks first, then each E2E group 
 2. `pnpm run check`
 3. `pnpm run build`
 4. `node dist/cli.mjs --help`
-5. `bash -n install.sh`
-6. `pnpm run release:docs-check`
+5. `pnpm run test:unit`
+6. `bash -n install.sh`
+7. `pnpm run release:docs-check`
 
 Run each script below with `bash scripts/<name>.sh`:
 
@@ -530,6 +534,7 @@ Use `type(scope): 中文摘要`. Git commit 訊息絕對不可包含 `Co-Authore
 
 - Code compiles with `pnpm run check`.
 - `pnpm run build` succeeds and `node dist/cli.mjs --help` runs.
+- `pnpm run test:unit` passes.
 - Smoke test (`bash scripts/test-smoke.sh`) and relevant `scripts/test-*.sh` pass for flow changes.
 - Script syntax remains valid for touched shell files.
 - Behavior and output remain consistent with existing CLI expectations.

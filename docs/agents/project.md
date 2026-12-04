@@ -8,8 +8,8 @@
 
 - **模組邊界**：業務邏輯全在 `src/core/`（CLI、HTTP、SDK 共用）；`src/cli/commands/` 一個命令一個檔；git-aware 記憶在 `src/core/git/` 與 `src/core/db/git-*.ts`；語意召回 helper 在 `skills/memoria-vector/`（不屬核心依賴，以 child process 呼叫）。修改核心與記憶語意前讀 [架構與記憶契約](architecture.md)。
 - **命令**：根目錄 `AGENTS.md`「Build, Lint, and Test Commands」與「CI Parity Checklist」；`package.json` scripts 與 `.github/workflows/ci.yml` 為準，兩者與文件不一致時照 CI。
-- **測試**：沒有測試框架，全部是 `scripts/test-*.sh` 端到端腳本；本機依 CI 的順序跑。
-- **完成定義**：根目錄 `AGENTS.md`「Definition of Done for Agent Changes」五項（`pnpm run check`、build + `node dist/cli.mjs --help`、相關 `test-*.sh`、觸及的 shell 過 `bash -n`、CLI 旗標與輸出維持既有 UX）。
+- **測試**：新的純函式與模組測試寫成 `tests/**/*.test.ts`，用 Node 內建的 `node:test`，以 `pnpm run test:unit` 執行（issue-45）；跨程序、CLI 打包、安裝與非侵入契約仍是 `scripts/test-*.sh` 端到端腳本。本機依 CI 的順序跑。
+- **完成定義**：根目錄 `AGENTS.md`「Definition of Done for Agent Changes」六項（`pnpm run check`、build + `node dist/cli.mjs --help`、`pnpm run test:unit`、相關 `test-*.sh`、觸及的 shell 過 `bash -n`、CLI 旗標與輸出維持既有 UX）。
 - **環境限制**：local embedding（`MEMORIA_EMBED_PROVIDER=local`）CI 不跑，相關驗收以維護者機器的手動證據補，並在 issue 文件記錄量測值。
 
 ## 提交與交付
@@ -33,14 +33,14 @@ README 保留介紹、快速開始與導覽；完整用法放在下表對應指�
 | 安裝路徑、交付清單、部署的 skill | `docs/INSTALL.md`、`skills/memoria-memory-sync/deployed/` |
 | 發版流程或守門 | `RELEASE.md`、`docs/HANDOVER.md` §8 |
 | 每次發版 | `CHANGELOG.md`、`docs/HANDOVER.md` §2 出貨列（`release.sh publish` 會擋缺列） |
-| 新增測試腳本 | `AGENTS.md` 測試清單、`.github/workflows/ci.yml` |
+| 新增測試腳本 | `AGENTS.md` 測試清單、`.github/workflows/ci.yml`（`tests/**/*.test.ts` 由 `test:unit` 自動發現，不用改這兩處） |
 
 ## 本地 gate 與案例
 
 每個 issue 都適用：
 
 - **版控文件只用代稱**：本 repo 公開，issue 文件、CHANGELOG、commit 訊息提到外部專案時用代稱（如 `external-repo`）、外部分支名與 commit sha 用佔位符；量化數據可保留。本機記憶（`~/.memoria`）用真實名稱，兩層分開。
-- **不新增工具或 runtime 依賴**（linter、formatter、測試框架、套件）除非使用者要求；現有依賴只有 `better-sqlite3`、`commander`、`zod`。
+- **不新增工具或 runtime 依賴**（linter、formatter、測試框架、套件）除非使用者要求；Node 內建的 `node:test` 不算新增；現有依賴只有 `better-sqlite3`、`commander`、`zod`。
 - **不改 CLI 命令名**（含子命令）：它們是 agent 契約。
 - **schema 向後相容**：只加 migration，舊 DB 必須可讀。
 - **改 symbol 前跑 GitNexus impact，commit 前跑 detect_changes**（根目錄 `AGENTS.md`「GitNexus」），HIGH／CRITICAL 先告知使用者。

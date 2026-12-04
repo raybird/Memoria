@@ -47,6 +47,7 @@
   "scripts": {
     "memoria": "tsx src/cli.ts",
     "check": "tsc --noEmit",
+    "test:unit": "node --import tsx --test \"tests/**/*.test.ts\"",
     "build": "node scripts/build.mjs",
     "memoria:dist": "node dist/cli.mjs",
     "release:docs-check": "node scripts/check-release-doc-sync.mjs",
