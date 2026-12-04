@@ -102,6 +102,10 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | TBD-1 | 測試檔放置位置：`tests/**/*.test.ts`（建議，與 `src/` 隔離，另於 `tsconfig.json` 或 `tsconfig.test.json` 納入型別檢查）或 `src/**/*.test.ts` | 已解決（2026-12-04 使用者選「tests/＋原 tsconfig」）：測試放 `tests/**/*.test.ts`，直接加進 `tsconfig.json` 的 include，`pnpm run check` 照舊只跑一次 tsc，不另建 tsconfig.test.json；代價是 `src/` 的型別檢查範圍多了測試檔，打包不受影響（esbuild 只從 `src/cli.ts` 進入） | 影響 `SCN-001` 與 `tsconfig.json` 設定 |
 | TBD-2 | 首支示範測試來源：新增獨立示範測試檔（建議，零動既有腳本）或將 `scripts/pure-fn-driver.mts`（22.9 KB）直接轉遷為 `tests/pure-functions.test.ts` 並保留舊入口相容 | 已解決（2026-12-04 使用者選「新增獨立測試」）：新增一支獨立的 `*.test.ts`，對象是 `pure-fn-driver.mts` 還沒測到的 `src/core` 純函式，既有腳本不動；代價是 pure-fn-driver 暫時仍留在 Bash 入口 | 影響 `SCN-001`、`SCN-003` 與 `scripts/test-pure-functions.sh` 是否異動 |
 | TBD-3 | CI 執行位置：掛在 `.github/workflows/ci.yml` 的 `static` job（建議，免額外 runner 啟動秒數）或 `test` matrix 新增 `unit` group | 已解決（2026-12-04 使用者選「static job」）：在 `static` job（Node 22）的 build 之後加一個 `pnpm run test:unit` 步驟，不新增 job；代價是 static job 的時間多了單元測試的執行時間 | 影響 `SCN-003` 與 CI 執行結構 |
+| TBD-4 | review-164b275 S-1：`docs/HANDOVER.md` §8 仍寫測試無框架、DoD 沒有 test:unit，與 AGENTS.md 矛盾 | 已解決（2026-12-04 使用者選「修正」）：§8 的測試說明改成 `tests/**/*.test.ts` 走 `pnpm run test:unit`、端到端契約仍是腳本，DoD 補 `pnpm run test:unit` | SCN-003 |
+| TBD-5 | review-164b275 S-2：實作計畫寫 CHANGELOG 不記，引用的前例（test-pure-functions 沒記）與事實相反，1.23.0 有記 | 已解決（2026-12-04 使用者選「A 補 CHANGELOG」）：`CHANGELOG.md` 的 `[Unreleased]` 加一行 Changed，計畫改成已記於 Unreleased | SCN-003 |
+| TBD-6 | review-164b275 NICE TO HAVE：N-1 沒有測試檔時 test:unit 無聲通過、N-2 Repository Layout 沒列 `tests/`、N-4 計畫說要實測萬用字元但證據沒列 | 已解決（2026-12-04 使用者三項都選修正）：AGENTS.md 註明檔名必須是 `*.test.ts`、找不到測試檔仍 exit 0，Layout 補 `tests/`，萬用字元與空目錄的實測補進步驟 2 證據；N-1 不加 CI 最低測試數檢查 | SCN-001、SCN-003 |
+| TBD-7 | review-164b275 N-3：`skills/memoria-memory-sync/references/REFERENCE.md` 第 55～68 行的測試說明本來就過時（只有兩支腳本、沒有測試框架），且這個檔案隨 npm 套件發佈 | 待確認：2026-12-04 使用者決定另開 issue 處理，issue 尚未開；要開的 issue 是更新 REFERENCE.md 的測試說明，本 issue 不動這個檔案 | 無 |
 
 ## Timeline
 
@@ -113,6 +117,7 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | 2026-12-04 | SCN-001～003 核准，待實作 |
 | 2026-12-04 | 實作完成（分支 `issue-45-node-test`），證據見實作計畫各步驟，送獨立審查 |
 | 2026-12-04 | 獨立審查 review-164b275：PASS，SHOULD FIX 2 項（S-2 需決策）、NICE TO HAVE 4 項待使用者決定 |
+| 2026-12-04 | 使用者對 review-164b275 的建議：S-1、S-2（做法 A）、N-1、N-2、N-4 修正，N-3 另開 issue（結論記在 TBD-4～7）；修正後送增量覆審 |
 
 ---
 **建立日期**: 2026-12-04  

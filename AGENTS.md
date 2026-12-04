@@ -118,7 +118,7 @@ This repo currently has explicit runtime and wiki test scripts:
 - Run promotion + recall provenance + HTTP repos test: `bash scripts/test-repo-promotion.sh`
 - Run shallow/worktree/prune edge test: `bash scripts/test-repo-edge.sh`
 - Run non-invasive acceptance test: `bash scripts/test-repo-noninvasive.sh`
-- Unit tests: write new pure-function and module tests as `tests/**/*.test.ts` with `node:test` and `node:assert/strict`; `pnpm run test:unit` finds them, so neither CI nor this list needs a new entry. Run one file with `node --import tsx --test tests/<name>.test.ts`. `tsconfig.json` includes `tests/`, so `pnpm run check` type-checks them. No Jest/Vitest — `node:test` is built into Node.
+- Unit tests: write new pure-function and module tests as `tests/**/*.test.ts` with `node:test` and `node:assert/strict`; `pnpm run test:unit` finds them, so neither CI nor this list needs a new entry. Run one file with `node --import tsx --test tests/<name>.test.ts`. `tsconfig.json` includes `tests/`, so `pnpm run check` type-checks them. No Jest/Vitest — `node:test` is built into Node. Name files `*.test.ts`: any other name is skipped without a warning, and a run that finds no test file still exits 0.
 - Keep cross-process, CLI-bundle, install and non-invasive contracts in `scripts/test-*.sh`; the existing scripts stay as they are.
 - `node --test` expands the `tests/**` glob only on Node 21+, so `test:unit` runs in the Node 22 static job, never in `node18-smoke`.
 - For focused verification, run one CLI flow manually:
@@ -159,6 +159,7 @@ Additional CI jobs:
 - `src/cli.ts`: CLI registration shell (~50 lines); imports each command module and calls its `register*Command()`.
 - `src/cli/`: Per-command modules + shared helpers (`shared.ts`, `runtime.ts`, `preflight.ts`, `commands/`).
 - `src/core/`: Core library (types / paths / utils / db/ / memoria / index).
+- `tests/`: `node:test` unit tests (`tests/**/*.test.ts`, run by `pnpm run test:unit`, type-checked by `pnpm run check`).
 - `src/server.ts`: HTTP API server (node:http, zero extra deps).
 - `src/sdk.ts`: Node.js SDK client (`MemoriaClient`).
 - `cli`: executable shim (`pnpm tsx`).

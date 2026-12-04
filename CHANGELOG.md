@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- TypeScript unit tests now run with Node's built-in `node:test` through `tsx`: `pnpm run test:unit` runs every `tests/**/*.test.ts`, `pnpm run check` type-checks them, and the CI static job runs them. No new dependency; the existing `scripts/test-*.sh` end-to-end scripts stay as they are. The shipped CLI is unchanged.
+
 ## [1.41.2] - 2026-11-30
 
 ### Fixed
