@@ -3,7 +3,7 @@ import { shortHash, normalizeSkillKey, parseCreatedAt, tokenizeQuery, buildCalib
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js'
 import { maskSecrets } from '../git/secret-filter.js'
 import { initDatabase } from './schema.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import type { StatsData, RecallTelemetryData, GovernanceReviewData, GovernanceReviewItem, GovernanceReviewOptions } from '../types.js'
 
 // Enough to read what was asked; a pasted document is not a query worth keeping.
@@ -126,13 +126,14 @@ export function recordRecallOutcome(
                       utility_sum = utility_sum + excluded.utility_sum,
                       last_outcome_at = excluded.last_outcome_at
                   `)
-            db.transaction((rows: Array<{ id: string; utilityScore: number }>) => {
+            const rows: Array<{ id: string; utilityScore: number }> = outcome.hits
+            runTransaction(db, () => {
                 for (const hit of rows) {
                     if (!hit || typeof hit.id !== 'string' || !hit.id) continue
                     if (typeof hit.utilityScore !== 'number' || !Number.isFinite(hit.utilityScore)) continue
                     upsert.run(hit.id, Math.min(1, Math.max(0, hit.utilityScore)), nowIso)
                 }
-            })(outcome.hits)
+            })
         }
 
         return info.changes > 0

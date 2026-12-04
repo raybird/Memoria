@@ -6,7 +6,7 @@
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { DbConnection } from './connection.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import type {
     GitWorktreeRecord,
     RepoListItem,
@@ -144,7 +144,7 @@ export type RegisterRepositoryInput = {
 }
 
 export function registerRepository(dbPath: string, input: RegisterRepositoryInput): RepoRegistrationData {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         let existing = db.prepare('SELECT * FROM repositories WHERE fingerprint = ?')
             .get(input.fingerprint) as RepositoryRow | undefined
@@ -263,7 +263,7 @@ export function registerRepository(dbPath: string, input: RegisterRepositoryInpu
             worktree: mapWorktree(worktreeRow),
             created: !existing
         }
-    })())
+    }))
 }
 
 export function listRepositories(dbPath: string, hostId: string): RepoListItem[] {
@@ -321,7 +321,7 @@ export function relocateRepositoryInstance(
     newPath: string,
     newGitCommonDir: string
 ): { instance: RepositoryInstanceRecord; worktree?: GitWorktreeRecord } {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         const instance = latestInstanceForHost(db, repositoryId, hostId)
         if (!instance) throw new Error('repository_not_found: no instance of this repository on this host')
@@ -355,7 +355,7 @@ export function relocateRepositoryInstance(
             instance: mapInstance(updated),
             worktree: worktree ? mapWorktree(worktree) : undefined
         }
-    })())
+    }))
 }
 
 function tableExists(db: DbConnection, name: string): boolean {
@@ -368,7 +368,7 @@ const OBSERVATION_TABLES = ['git_refs', 'git_events', 'git_scan_runs', 'git_comm
 const SUMMARY_TABLES = ['git_summaries', 'git_summary_ranges', 'memory_checkpoints']
 
 export function removeRepository(dbPath: string, repositoryId: string, options: RepoRemoveOptions = {}): RepoRemoveData {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         db.prepare(`UPDATE repositories SET status = 'disabled', updated_at = ? WHERE id = ?`).run(now, repositoryId)
 
@@ -394,7 +394,7 @@ export function removeRepository(dbPath: string, repositoryId: string, options: 
         }
 
         return { repository_id: repositoryId, status: 'disabled' as RepositoryStatus, deleted }
-    })())
+    }))
 }
 
 /** Which registered repository contains `absPath`, if any (docs/issues/issue-17)?

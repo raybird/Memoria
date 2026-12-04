@@ -10,7 +10,7 @@
 // git_summaries, so these rows never leak into a recall hit's git source.
 
 import { createHash } from 'node:crypto'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 
 export const CLI_NOTE_SOURCE_TYPE = 'cli_note'
 
@@ -39,10 +39,10 @@ export function noteExists(dbPath: string, sessionId: string): boolean {
  *  through the delete triggers. Callers must only pass an id that did not exist before the call. */
 export function discardNewNote(dbPath: string, sessionId: string): void {
     withDb(dbPath, (db) => {
-        db.transaction(() => {
+        runTransaction(db, () => {
             db.prepare('DELETE FROM events WHERE session_id = ?').run(sessionId)
             db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
-        })()
+        })
     })
 }
 
@@ -56,12 +56,11 @@ export function recordNoteProvenance(dbPath: string, memoryIds: string[], noteId
             (id, memory_id, source_type, source_id, repository_id, base_sha, head_sha, created_at)
           VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)
         `)
-        const run = db.transaction(() => {
+        runTransaction(db, () => {
             for (const memoryId of memoryIds) {
                 const id = `ms_${createHash('sha256').update(`${memoryId}|${CLI_NOTE_SOURCE_TYPE}|${noteId}`).digest('hex').slice(0, 16)}`
                 insert.run(id, memoryId, CLI_NOTE_SOURCE_TYPE, noteId, now)
             }
         })
-        run()
     })
 }

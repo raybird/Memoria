@@ -94,15 +94,27 @@
 
 ### Task 2.2 — `runTransaction` 收斂交易呼叫
 - 產出與範圍：
-  - 在 `connection.ts` 新增 `runTransaction(db, mode, fn)`，`mode` 為 `deferred` 或 `immediate`。巢狀呼叫的行為依 Task 1.1 的清冊保留。
+  - 在 `connection.ts` 新增 `runTransaction(db, fn, mode = 'deferred')`，`mode` 為 `deferred` 或 `immediate`。巢狀呼叫的行為依 Task 1.1 的清冊保留。
   - 27 處 `.transaction()` 改用它。
   - 連線已在交易中時，`runTransaction` 拋出明確錯誤。Task 1.1 實測沒有巢狀交易，這個檢查讓測試沒走到的路徑在 Phase 2 就現形。
 - 相依：Task 2.1
 - 驗收編號：支援 SCN-002
 - 完成判準：`src/` 在薄層以外沒有 `.transaction(`；同一組檢查全綠，含 `test-repo-sync.sh` 的跨程序租約與 `daily-race-driver.mts` 的併發測試。
 - 驗證：不改變可觀察行為，用前後同組綠燈作等價證據。`tests/` 另加 `runTransaction` 的單元測試：錯誤時 rollback、immediate 模式、巢狀呼叫拋錯，Phase 3 換驅動時沿用。巢狀拋錯是新增的防線，先紅後綠。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04）：
+  - **巢狀防線，先紅後綠**：`tests/connection.test.ts` 有 4 項：提交並回傳結果、拋錯時整筆回滾、鎖模式、巢狀被拒。
+    - 先加入不含防線的 `runTransaction`（內部仍是 `db.transaction`），4 項中只有巢狀那項失敗（`Missing expected exception`）；better-sqlite3 會把巢狀交易靜默改成 savepoint，這是目標行為的真實紅燈。
+    - 以 `db.inTransaction` 判斷並拋錯後，4 項全綠。
+    - 變異檢查：暫時讓 `immediate` 也走 deferred，鎖模式那項會失敗，還原後通過。
+  - **轉換**：27 處 `.transaction()` 全部改用 `runTransaction`。
+    - 23 處「定義後立刻呼叫」以腳本依括號配對轉換，其中 2 處 `.immediate()` 改傳 `'immediate'`。
+    - 4 處先存成變數、只呼叫一次的手動改寫：`memory-note`、`prune-export`、`recall`、`telemetry`。`telemetry` 原本傳參數的型別檢查，改成同型別的區域變數保留。
+    - `grep -rn "\.transaction(\|\.immediate(" src` 只剩 `connection.ts` 的實作本身。
+  - **完成判準**：
+    - `pnpm run check`、`pnpm run build` 通過，`pnpm run test:unit` 16 項全綠。
+    - CI 五組 32 支腳本全部 exit 0，輸出沒有 `already inside a transaction`；防線開著時全綠，代表測試走到的路徑上沒有巢狀交易。其中 `test-repo-sync.sh` 涵蓋跨程序租約，`test-cli-memory.sh` 涵蓋 Daily 併發。
+  - 影響分析：`tryAcquireSyncLease` 為 HIGH、`runMigrations` 為 CRITICAL，已先告知使用者並取得同意。
 
 ## Phase 3 — 切換到 `node:sqlite`、移除依賴、遷移腳本
 

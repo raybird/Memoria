@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto'
 import os from 'node:os'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 
 export type SyncLease = { repositoryId: string; token: string }
 
@@ -37,7 +37,7 @@ export function tryAcquireSyncLease(
     repositoryId: string,
     ttlMs: number
 ): { lease: SyncLease } | { holder: SyncLeaseHolder } {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = new Date()
         const nowIso = now.toISOString()
         const row = db.prepare(`
@@ -54,7 +54,7 @@ export function tryAcquireSyncLease(
         `).run(repositoryId, token, process.pid, os.hostname(), nowIso,
             new Date(now.getTime() + ttlMs).toISOString())
         return { lease: { repositoryId, token } }
-    }).immediate())
+    }, 'immediate'))
 }
 
 /** Extends a held lease. False when it is no longer ours (expired and taken over). */

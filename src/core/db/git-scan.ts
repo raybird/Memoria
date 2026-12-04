@@ -8,7 +8,7 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import type { DbConnection } from './connection.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import type { CommitInfo, GitRefSnapshot } from '../git/scanner.js'
 import type { NewGitEvent, RewritePatch } from '../git/change-detector.js'
 
@@ -71,7 +71,7 @@ export function insertGitEvents(
     events: NewGitEvent[]
 ): number {
     if (events.length === 0) return 0
-    return withDb(dbPath, (db) => db.transaction(() => insertEventsTx(db, repositoryId, worktreeId, events, nowIso()))())
+    return withDb(dbPath, (db) => runTransaction(db, () => insertEventsTx(db, repositoryId, worktreeId, events, nowIso())))
 }
 
 export function getCurrentRefObservations(dbPath: string, repositoryId: string): GitRefObservation[] {
@@ -85,7 +85,7 @@ export function getCurrentRefObservations(dbPath: string, repositoryId: string):
 
 export function insertCommits(dbPath: string, repositoryId: string, commits: CommitInfo[]): number {
     if (commits.length === 0) return 0
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         const insert = db.prepare(`
           INSERT OR IGNORE INTO git_commits
@@ -110,7 +110,7 @@ export function insertCommits(dbPath: string, repositoryId: string, commits: Com
             else touch.run(now, repositoryId, c.sha)
         }
         return inserted
-    })())
+    }))
 }
 
 /**
@@ -127,7 +127,7 @@ export function applyRefSnapshot(
     events: NewGitEvent[] = [],
     rewritePatches: RewritePatch[] = []
 ): RefSnapshotDelta {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         const prev = previous ?? db.prepare(`
           SELECT id, ref_name, ref_type, commit_sha, observed_at
@@ -183,7 +183,7 @@ export function applyRefSnapshot(
         }
 
         return { newBranchCount, newTagCount, movedRefCount, disappearedRefs, previous: prev, eventsCreated }
-    })())
+    }))
 }
 
 export function beginScanRun(

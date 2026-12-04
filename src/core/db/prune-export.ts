@@ -2,7 +2,7 @@ import type { DbConnection } from './connection.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { existsSync } from '../paths.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import { slugify, maybeParseJson, parseDaysOption, parseBoundaryDate, inDateRange, normalizeSkillKey, parseCreatedAt, effectiveUtility, mergeNoteUtility, notePairOf } from '../utils.js'
 import { initDatabase } from './schema.js'
 import { loadDurableRefs } from './memory-attributes.js'
@@ -111,8 +111,7 @@ function pruneSkillsDuplicates(dbPath: string, dryRun: boolean): { duplicateGrou
 
         if (!dryRun && deleteIds.length > 0) {
             const del = db.prepare('DELETE FROM skills WHERE id = ?')
-            const tx = db.transaction((ids: string[]) => { for (const id of ids) del.run(id) })
-            tx(deleteIds)
+            runTransaction(db, () => { for (const id of deleteIds) del.run(id) })
         }
 
         return { duplicateGroups, removed: dryRun ? 0 : deleteIds.length }
@@ -172,7 +171,7 @@ function pruneConsolidate(
         let totalRemoved = 0
 
         if (!dryRun) {
-            db.transaction(() => {
+            runTransaction(db, () => {
                 for (const group of topicGroups) {
                     const children = db.prepare(`
                       SELECT id, title, summary, updated_at
@@ -204,7 +203,7 @@ function pruneConsolidate(
                     totalConsolidated += toRemove.length
                     totalRemoved += toRemove.length
                 }
-            })()
+            })
         } else {
             for (const group of topicGroups) {
                 const children = db.prepare(`
@@ -268,7 +267,7 @@ function pruneStaleMemory(
         const sessionsToRemove = staleSessions.filter((s) => !isRetained(s.id))
 
         if (!dryRun) {
-            db.transaction(() => {
+            runTransaction(db, () => {
                 const delSources = db.prepare('DELETE FROM memory_node_sources WHERE node_id = ?')
                 const delNode = db.prepare('DELETE FROM memory_nodes WHERE id = ?')
                 for (const node of nodesToRemove) {
@@ -282,7 +281,7 @@ function pruneStaleMemory(
                     delEvents.run(session.id)
                     delSession.run(session.id)
                 }
-            })()
+            })
         }
 
         return {
@@ -325,7 +324,7 @@ function pruneGitObservations(dbPath: string, days: number, dryRun: boolean): {
 
         let removed = 0
         if (!dryRun) {
-            db.transaction(() => {
+            runTransaction(db, () => {
                 if (tables.has('git_refs')) {
                     removed += db.prepare(`DELETE FROM git_refs WHERE is_current = 0 AND observed_at < ?`).run(cutoff).changes
                 }
@@ -335,7 +334,7 @@ function pruneGitObservations(dbPath: string, days: number, dryRun: boolean): {
                 if (tables.has('git_scan_runs')) {
                     removed += db.prepare(`DELETE FROM git_scan_runs WHERE status IN ('completed', 'failed') AND started_at < ?`).run(cutoff).changes
                 }
-            })()
+            })
         }
         return { staleRefs, consumedEvents, finishedScanRuns, removed }
     })

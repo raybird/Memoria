@@ -4,7 +4,7 @@ import { slugify, shortHash, deriveScope, maybeParseJson, normalizeSkillKey, par
 import { safeDate } from '../utils.js'
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js'
 import { initDatabase } from './schema.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import { truncateText } from './mappers.js'
 import type { MemoryIndexBuildOptions, MemoryIndexBuildResult, RecallHit } from '../types.js'
 
@@ -107,7 +107,7 @@ function extractTopicFromSession(
  *  current text (issue-42) — buildMemoryIndex skips any session that already has node sources. A node
  *  left with no source and no children goes too; a topic shared with other sessions stays. */
 export function dropSessionFromIndex(dbPath: string, sessionId: string): void {
-    withDb(dbPath, (db) => db.transaction(() => {
+    withDb(dbPath, (db) => runTransaction(db, () => {
         const nodes = db.prepare(`
           SELECT s.node_id AS id FROM memory_node_sources s
           LEFT JOIN memory_nodes n ON n.id = s.node_id
@@ -122,7 +122,7 @@ export function dropSessionFromIndex(dbPath: string, sessionId: string): void {
         for (const node of nodes) {
             if (!inUse.get({ id: node.id })) deleteNode.run(node.id)
         }
-    })())
+    }))
 }
 
 export function buildMemoryIndex(dbPath: string, options: MemoryIndexBuildOptions = {}): MemoryIndexBuildResult {
@@ -195,7 +195,7 @@ export function buildMemoryIndex(dbPath: string, options: MemoryIndexBuildOption
           ORDER BY timestamp ASC
         `)
 
-        const tx = db.transaction(() => {
+        runTransaction(db, () => {
             for (const session of sessions) {
                 const project = (session.project ?? 'default').trim() || 'default'
                 const scope = (session.scope ?? deriveScope(session)).trim() || deriveScope(session)
@@ -286,8 +286,6 @@ export function buildMemoryIndex(dbPath: string, options: MemoryIndexBuildOption
                 linksUpserted += 2
             }
         })
-
-        tx()
 
         return {
             sessionsConsidered: sessions.length,
@@ -420,7 +418,7 @@ export function recallTree(
             if (hitNodeIds.length > 0) {
                 const now = new Date().toISOString()
                 const stmt = db.prepare('UPDATE memory_nodes SET last_synced_at = ? WHERE id = ?')
-                db.transaction(() => { for (const id of hitNodeIds) stmt.run(now, id) })()
+                runTransaction(db, () => { for (const id of hitNodeIds) stmt.run(now, id) })
             }
         } catch { /* fail-open: tracking failure must not affect recall results */ }
 

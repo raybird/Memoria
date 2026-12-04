@@ -1,4 +1,4 @@
-import { openDb } from './connection.js'
+import { openDb, runTransaction } from './connection.js'
 import type { DbConnection } from './connection.js'
 
 type Migration = {
@@ -563,10 +563,10 @@ function runMigrations(db: DbConnection): void {
     const insertStmt = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)')
     for (const migration of MIGRATIONS) {
         if (applied.has(migration.id)) continue
-        db.transaction(() => {
+        runTransaction(db, () => {
             migration.up(db)
             insertStmt.run(migration.id, migration.name)
-        })()
+        })
     }
 }
 

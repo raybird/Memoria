@@ -105,7 +105,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 
 ## 重構步驟概要
 1. ✅ **Phase 1（首要風險驗證）：`node:sqlite` 契約探測與 Go／Hold**（Task 1.1～1.3，對應 SCN-001）
-2. 📝 **Phase 2：收斂 `src/core/db/` 連線與交易薄層，行為不變**（Task 2.1～2.2，支援 SCN-002）
+2. ✅ **Phase 2：收斂 `src/core/db/` 連線與交易薄層，行為不變**（Task 2.1～2.2，支援 SCN-002）
 3. 📝 **Phase 3：切換至 `node:sqlite`、移除依賴、遷移腳本**（Task 3.1～3.6，對應 SCN-002、SCN-004）
 4. 📝 **Phase 4：無編譯工具鏈安裝驗證與常青文件同步**（Task 4.1～4.2，對應 SCN-003）
 
@@ -141,6 +141,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-04 | Task 1.1 完成：API 用法清冊寫入技術分析第六節；產品程式沒有依 busy 錯誤碼分支，Task 2.2 改為只收斂交易並加巢狀防線；CI 五組下實測沒有巢狀交易 |
 | 2026-12-04 | Task 1.2 探測：Node 22.13～22.15 的 node:sqlite 沒有 FTS5，TBD-1 下限修訂為 22.16，SCN-001、SCN-004 的 Given 改寫後重新核准（前一個核准基線 76cf7e0）；Node 24 不再印 SQLite 實驗性警告 |
 | 2026-12-04 | Task 1.3：使用者看過探測結論後選 Go，繼續 Phase 2～4（結論見技術分析第八節）；Phase 1 完成 |
+| 2026-12-04 | Phase 2 完成：Task 2.1 連線統一由 `openDb` 建構、DB 模組改用 `DbConnection` 型別；Task 2.2 交易統一經 `runTransaction`，巢狀交易改為拋錯；仍用 better-sqlite3，前後 32 支腳本全綠 |
 
 ---
 **建立日期**: 2026-12-04  

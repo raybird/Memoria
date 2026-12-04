@@ -5,7 +5,7 @@
 // UPDATES the deterministic row in place instead of inserting a second summary.
 
 import { createHash, randomUUID } from 'node:crypto'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import { parseJsonRecord } from './mappers.js'
 import type {
     GitSummaryContent,
@@ -53,11 +53,11 @@ export function listPendingEvents(dbPath: string, repositoryId: string, eventTyp
 
 export function markEvents(dbPath: string, eventIds: string[], status: 'processed' | 'ignored' | 'failed', errorMessage?: string): void {
     if (eventIds.length === 0) return
-    withDb(dbPath, (db) => db.transaction(() => {
+    withDb(dbPath, (db) => runTransaction(db, () => {
         const stmt = db.prepare('UPDATE git_events SET status = ?, processed_at = ?, error_message = ? WHERE id = ?')
         const now = nowIso()
         for (const id of eventIds) stmt.run(status, now, errorMessage ?? null, id)
-    })())
+    }))
 }
 
 /** Planner input: previously ingested commit facts for a set of shas. */
@@ -202,7 +202,7 @@ export type UpsertRangeInput = {
 }
 
 export function upsertSummaryRange(dbPath: string, input: UpsertRangeInput): { range: GitSummaryRangeRecord; created: boolean } {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         // §9.8 fingerprint: identical git ranges always collapse to one row.
         const fingerprint = createHash('sha256').update([
             input.repositoryId, input.summaryType, input.baseSha ?? '', input.headSha,
@@ -221,7 +221,7 @@ export function upsertSummaryRange(dbPath: string, input: UpsertRangeInput): { r
         )
         const row = db.prepare('SELECT * FROM git_summary_ranges WHERE id = ?').get(id) as RangeRow
         return { range: mapRange(row), created: true }
-    })())
+    }))
 }
 
 export type InsertSummaryInput = {
@@ -237,7 +237,7 @@ export type InsertSummaryInput = {
 
 /** Insert the deterministic skeleton; no-op if a summary for (range, prompt_version) exists. */
 export function insertSummaryIfMissing(dbPath: string, input: InsertSummaryInput): { summary: GitSummaryRecord; created: boolean } {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const existing = db.prepare(`
           SELECT * FROM git_summaries WHERE repository_id = ? AND summary_range_id = ? AND prompt_version = ?
         `).get(input.repositoryId, input.rangeId, input.promptVersion) as SummaryRow | undefined
@@ -265,7 +265,7 @@ export function insertSummaryIfMissing(dbPath: string, input: InsertSummaryInput
         const row = db.prepare('SELECT * FROM git_summaries WHERE id = ?').get(id) as SummaryRow
         const range = db.prepare('SELECT * FROM git_summary_ranges WHERE id = ?').get(input.rangeId) as RangeRow
         return { summary: mapSummary(row, range), created: true }
-    })())
+    }))
 }
 
 export function listSummaries(
@@ -326,7 +326,7 @@ export type AgentSummarySubmission = {
  *  pending one force-promoted with `--promote`, is already a memory — dismissing it would hide nothing
  *  and misreport its state. Re-dismissing is a no-op. */
 export function dismissSummary(dbPath: string, summaryId: string): GitSummaryRecord {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const existing = db.prepare('SELECT * FROM git_summaries WHERE id = ?').get(summaryId) as SummaryRow | undefined
         if (!existing) throw new Error(`summary_not_found: ${summaryId}`)
         if (existing.status === 'enriched') throw new Error(`summary_not_pending: ${summaryId} is enriched`)
@@ -339,7 +339,7 @@ export function dismissSummary(dbPath: string, summaryId: string): GitSummaryRec
         const row = db.prepare('SELECT * FROM git_summaries WHERE id = ?').get(summaryId) as SummaryRow
         const range = db.prepare('SELECT * FROM git_summary_ranges WHERE id = ?').get(row.summary_range_id) as RangeRow
         return mapSummary(row, range)
-    })())
+    }))
 }
 
 /** Batch form of dismissSummary; pending summaries already in recall are skipped, not failed. */
@@ -348,7 +348,7 @@ export function dismissPendingSummaries(
     repositoryId: string,
     types: GitSummaryType[]
 ): { dismissed: string[]; skippedPromoted: string[] } {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const placeholders = types.map(() => '?').join(', ')
         const rows = db.prepare(`
           SELECT s.id, EXISTS(SELECT 1 FROM memory_sources m WHERE m.source_id = s.id) AS promoted
@@ -360,7 +360,7 @@ export function dismissPendingSummaries(
         const now = nowIso()
         for (const id of dismissed) update.run(now, id)
         return { dismissed, skippedPromoted: rows.filter((row) => row.promoted).map((row) => row.id) }
-    })())
+    }))
 }
 
 /** Pending commit-range skeletons that nothing has put into recall, with the commit each ends on. */
@@ -384,16 +384,16 @@ export function listEnrichedMilestoneRanges(dbPath: string, repositoryId: string
 
 export function markSummariesDismissed(dbPath: string, ids: string[]): void {
     if (ids.length === 0) return
-    withDb(dbPath, (db) => db.transaction(() => {
+    withDb(dbPath, (db) => runTransaction(db, () => {
         const update = db.prepare(`UPDATE git_summaries SET status = 'dismissed', updated_at = ? WHERE id = ? AND status = 'pending'`)
         const now = nowIso()
         for (const id of ids) update.run(now, id)
-    })())
+    }))
 }
 
 /** Agent write-back (D1): enrich the deterministic row in place — same idempotency key. */
 export function submitAgentSummary(dbPath: string, summaryId: string, submission: AgentSummarySubmission): GitSummaryRecord {
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const existing = db.prepare('SELECT * FROM git_summaries WHERE id = ?').get(summaryId) as SummaryRow | undefined
         if (!existing) throw new Error(`summary_not_found: ${summaryId}`)
         const c = submission.content
@@ -411,5 +411,5 @@ export function submitAgentSummary(dbPath: string, summaryId: string, submission
         const row = db.prepare('SELECT * FROM git_summaries WHERE id = ?').get(summaryId) as SummaryRow
         const range = db.prepare('SELECT * FROM git_summary_ranges WHERE id = ?').get(row.summary_range_id) as RangeRow
         return mapSummary(row, range)
-    })())
+    }))
 }

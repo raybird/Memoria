@@ -8,7 +8,7 @@
 
 import { createHash } from 'node:crypto'
 import type { DbConnection } from './connection.js'
-import { withDb } from './connection.js'
+import { withDb, runTransaction } from './connection.js'
 import { clearSupersededBy, loadAttributes, markSupersededBy } from './memory-attributes.js'
 import type { GitSummaryRecord, GitSummaryType, RecallHitSource } from '../types.js'
 
@@ -78,7 +78,7 @@ export type PromotionOutcome = {
 export function promoteSummary(dbPath: string, summary: GitSummaryRecord, repositoryName: string): PromotionOutcome {
     if (!summary.range) throw new Error(`summary ${summary.id} has no range; cannot promote`)
     const range = summary.range
-    return withDb(dbPath, (db) => db.transaction(() => {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
         const now = nowIso()
         const sessionId = `gitsum-${summary.id}`
         const memoryIds: string[] = []
@@ -127,7 +127,7 @@ export function promoteSummary(dbPath: string, summary: GitSummaryRecord, reposi
             range.target_ref ?? null, range.tag_name ?? null, now)
 
         return { promoted: true, memoryIds }
-    })())
+    }))
 }
 
 export type PromotionUpdate = {
@@ -164,7 +164,7 @@ export function updatePromotedSummary(dbPath: string, summary: GitSummaryRecord)
     const prefix = `gitdec-${summary.id}-`
     // IMMEDIATE: this reads before it writes, and a deferred transaction that has to upgrade its lock
     // while another process writes gets SQLITE_BUSY at once instead of waiting out busy_timeout.
-    return withDb(dbPath, (db) => db.transaction((): PromotionUpdate => {
+    return withDb(dbPath, (db) => runTransaction(db, (): PromotionUpdate => {
         const session = db.prepare('SELECT summary, event_count FROM sessions WHERE id = ?')
             .get(sessionId) as { summary: string | null; event_count: number } | undefined
         // Provenance without its session (a memory removed by hand): nothing to update, and
@@ -226,7 +226,7 @@ export function updatePromotedSummary(dbPath: string, summary: GitSummaryRecord)
             updated = markSupersededBy(db, decision.id, sessionId) || updated
         }
         return { updated, sessionId }
-    }).immediate())
+    }, 'immediate'))
 }
 
 function insertDecision(

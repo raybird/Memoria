@@ -37,6 +37,26 @@ export function isDbOpen(db: DbConnection): boolean {
     return db.open
 }
 
+/** `deferred` takes the write lock at the first write; `immediate` takes it at BEGIN, for a
+ *  transaction that reads before it writes while other processes may write (a deferred one that
+ *  has to upgrade its lock gets SQLITE_BUSY at once instead of waiting out the busy timeout). */
+export type TransactionMode = 'deferred' | 'immediate'
+
+/** Runs `fn` in one transaction: commits when it returns, rolls back when it throws.
+ *
+ *  A transaction inside another on the same connection is refused rather than nested. Core has none
+ *  (measured across the full CI suite, issue-46 technical-analysis §6); better-sqlite3 would quietly
+ *  turn one into a savepoint and node:sqlite fails at BEGIN, so a new one has to be designed, not
+ *  inherited by accident. Pooled connections are shared per path, so calling another DB function
+ *  from inside `fn` is how one would appear. */
+export function runTransaction<T>(db: DbConnection, fn: () => T, mode: TransactionMode = 'deferred'): T {
+    if (db.inTransaction) {
+        throw new Error('runTransaction: this connection is already inside a transaction; nested transactions are not supported')
+    }
+    const tx = db.transaction(fn)
+    return mode === 'immediate' ? tx.immediate() : tx()
+}
+
 function poolKey(dbPath: string, readonly: boolean): string {
     return `${readonly ? 'ro' : 'rw'}:${dbPath}`
 }
