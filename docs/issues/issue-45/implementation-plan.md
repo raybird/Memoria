@@ -7,16 +7,17 @@
 - CI（`.github/workflows/ci.yml`）在 Node 22 上執行，`node:test` 與 `node:assert/strict` 為內建 API，無需安裝任何套件。
 - 本機 `scripts/` 目前已有 7 支 `*-driver.mts` 搭配 `bash scripts/test-*.sh` 執行，顯示專案實務上已偏好用 TypeScript 寫邏輯斷言，但欠缺統一測試執行器與自動發現機制。
 
-### 2. 設計方案（待 TBD-1～3 核准定案）
+### 2. 設計方案（TBD-1～3 已於 2026-12-04 定案）
 - **執行命令**：在 `package.json` 新增：
   ```json
   "test:unit": "node --import tsx --test \"tests/**/*.test.ts\""
   ```
   （若 Node 版本與路徑在 Windows/macOS/Linux glob 行為需統一，實作時先在 Node 22 實測確認 glob 展開行為。）
 - **型別檢查**：
-  - 方案 A（建議）：`tsconfig.json` 的 `include` 維持 `src/**/*.ts`，另建 `tsconfig.test.json`（extends `./tsconfig.json`，`include: ["src/**/*.ts", "tests/**/*.test.ts"]`），由 `pnpm run check` 改執行 `tsc -p tsconfig.test.json --noEmit`（或同時跑兩者），確保 `src/` 建置設定乾淨且測試檔受嚴格型別檢查。
-  - 方案 B：直接將 `tests/**/*.test.ts` 加入 `tsconfig.json` 的 `include`。
-- **首支示範測試**：聚焦 `src/core/utils.ts` 內的純函式（不碰 SQLite 檔案、零外部環境變數依賴），同時驗證成功與失敗輸出行為。
+  - 方案 A（未採用）：`tsconfig.json` 的 `include` 維持 `src/**/*.ts`，另建 `tsconfig.test.json`（extends `./tsconfig.json`，`include: ["src/**/*.ts", "tests/**/*.test.ts"]`），由 `pnpm run check` 改執行 `tsc -p tsconfig.test.json --noEmit`（或同時跑兩者），確保 `src/` 建置設定乾淨且測試檔受嚴格型別檢查。
+  - 方案 B（採用，TBD-1）：直接將 `tests/**/*.test.ts` 加入 `tsconfig.json` 的 `include`，`pnpm run check` 不變。
+- **首支示範測試**（TBD-2）：新增一支獨立的 `*.test.ts`，挑 `scripts/pure-fn-driver.mts` 還沒測到的 `src/core` 純函式（優先看 `src/core/utils.ts`；不碰 SQLite 檔案、零外部環境變數依賴），同時驗證成功與失敗輸出行為；既有腳本不動。
+- **CI 位置**（TBD-3）：`static` job（Node 22）在 build 之後加 `pnpm run test:unit` 步驟，不新增 job。
 - **Node 版本邊界**：`node --test` 直接吃路徑萬用字元要 Node 21 起才支援，而 `engines.node` 是 `>=18`、CI 有 `node18-smoke` job。`test:unit` 只掛在 Node 22 的 job，不進 `node18-smoke`；本 issue 不改 `engines.node`。
 - **與既有規範的關係**：`docs/agents/project.md` 的「不新增工具或 runtime 依賴（含測試框架）除非使用者要求」針對的是套件；`node:test` 是 Node 內建，不新增依賴。`AGENTS.md` 寫的「There is no unit-test framework」要在步驟 3 一併改寫。
 - **打包隔離**：`scripts/build.mjs` 以 `src/cli.ts` 為單一 entryPoint，天然不會打包 `tests/`；驗證時仍以字串檢索確認測試檔未進入 `dist/cli.mjs`。
@@ -27,7 +28,7 @@
 
 ## 實作步驟
 
-> 注意：所有步驟均待 [README.md](./README.md) 之 `SCN-001`～`SCN-003` 與 `TBD-1`～`TBD-3` 核准後才開始實作。
+> `SCN-001`～`SCN-003` 已於 2026-12-04 核准，`TBD-1`～`TBD-3` 已定案（見 [README.md](./README.md)）。
 
 1. ⏳ **步驟 1：建立測試入口與型別檢查設定**（對應 `SCN-001`）
    - 相依：驗收劇本與 `TBD-1` 核准。

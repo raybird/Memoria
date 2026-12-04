@@ -116,7 +116,7 @@ Local UI and complete setup/onboarding notes verified: 2026-10-26 against the is
   - recall provenance: hits from promoted summaries carry `hit.source` = `{type, repository, branch?, tag?, base_sha?, head_sha, summary_id}`
   - HTTP: `POST/GET /v1/repos`, `GET /v1/repos/:ref/status`, `POST /v1/repos/:ref/sync|summarize`, `GET /v1/repos/:ref/summaries/pending`, `POST /v1/repos/:ref/summaries/:summaryId`; SDK: `repoAdd/repoList/repoStatus/repoSync/repoSummarize/repoPendingSummaries/repoSubmitSummary`
   - configuration: `<configPath>/config.json` (`git.*` and `telemetry.*` blocks, Zod-validated, optional; the repo's only config file) — `summarization.{enabled,minimumCommits,minimumChangedLines,branchIdleHours,promoteImportanceThreshold,includeDiff,maxDiffBytes}`, `filters.{excludePaths,sensitivePaths}`
-  - in-process syncs are serialized per repository; cross-process concurrency is a documented v1 limitation
+  - syncs are serialized per repository, in-process and across processes (issue-33): a lease in `git_sync_leases` makes a second process wait up to `MEMORIA_REPO_SYNC_WAIT_MS` (default 120000), after which it fails with `repository_sync_busy` and writes nothing
   - deferred to v1.1 by decision: fast-forward merge inference, agent-session integration (spec §22), MCP `repo_*` tools (HTTP endpoints ship instead)
 - Recall routing observability:
   - aggregated in `stats.recallRouting`

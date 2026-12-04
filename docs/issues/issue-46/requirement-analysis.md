@@ -26,7 +26,7 @@ Memoria 定位為輕量、本機優先、1 分鐘可掛上任何 Coding Agent �
 2. **跨進程並發保護現況（實查釐清）**
    - `SPEC.md` §119 停留在舊基線（`v1.31.1`），仍註記跨進程並發為 v1 限制。
    - 實查 `docs/issues/issue-33/README.md` 與 `src/core/db/git-sync-lease.ts` 確認：**`repo sync` 跨進程租約與 `syncDailyNote` 併發寫入已在 `issue-33` 實作並納入測試**，且 `connection.ts` 已明確設定 `SQLITE_BUSY_TIMEOUT_MS = 5000`。
-   - 因此本 issue 不需重做跨進程租約，但遷移驅動時**必須 100% 保留 `issue-33` 的原子搶鎖與 busy timeout 保障**，並順帶更新 `SPEC.md` 過時段落。
+   - 因此本 issue 不需重做跨進程租約，但遷移驅動時**必須 100% 保留 `issue-33` 的原子搶鎖與 busy timeout 保障**，`SPEC.md` 過時段落已於 2026-12-04 另行修正（TBD-3）。
 
 ## 問題點總結
 

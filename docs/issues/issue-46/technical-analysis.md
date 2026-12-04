@@ -23,7 +23,7 @@
 
 | 方案 | 做法摘要 | 優點 | 缺點與代價 |
 | --- | --- | --- | --- |
-| **方案 A（建議）：Phase 1 探測過關後直接單一遷移至 `node:sqlite`** | 先完成相容性探測與 `engines.node` 決策；通過後將 `src/core/db/` 集中改用薄型 `DbHandle` 封裝 `node:sqlite`，移除 `better-sqlite3` | 最終只維護單一 SQLite 實作；達成真正的零 C++ 依賴單檔交付；測試矩陣不翻倍 | 需要明確調升 `engines.node`（breaking change，對應 major/minor 公告）；若 Node 22 的 `ExperimentalWarning` 不可接受，須等到最低支援升至 Node 24 |
+| **方案 A（採用，TBD-2）：Phase 1 探測過關後直接單一遷移至 `node:sqlite`** | 先完成相容性探測與 `engines.node` 決策；通過後將 `src/core/db/` 集中改用薄型 `DbHandle` 封裝 `node:sqlite`，移除 `better-sqlite3` | 最終只維護單一 SQLite 實作；達成真正的零 C++ 依賴單檔交付；測試矩陣不翻倍 | 需要明確調升 `engines.node`（breaking change，對應 major/minor 公告）；若 Node 22 的 `ExperimentalWarning` 不可接受，須等到最低支援升至 Node 24 |
 | **方案 B：抽象 `DbAdapter` 雙後端共存（過渡期）** | 保留 `better-sqlite3` 作為 Node 18/20 fallback，Node 22+ 走 `node:sqlite` | 暫時不破壞 Node 18/20 相容性 | 仍需在 `package.json` 保留 `better-sqlite3`（optionalDependencies 仍觸發編譯警告與打包複雜度），且 CI 必須雙倍跑完兩套後端，增加長期維護負擔 |
 | **方案 C：Phase 1 探測後暫緩遷移（Hold）** | 只收斂 `src/core/db/` 連線與交易薄層，暫時維持 `better-sqlite3`，待 Node 24 LTS 成為預設基準後再切換 | 當下零 breaking change，同時把未來切換成本降到最低 | 短期內 `better-sqlite3` 的 native addon 安裝摩擦仍存在 |
 
@@ -76,4 +76,4 @@
 | Node 18／20 使用者 | 調升門檻會影響他們 | 兩者都已過官方維護期，Node 22 也只維護到 2027-04。調升門檻仍是 major bump，但影響面比文件描述的小，可作為 TBD-1 的參考 |
 | 測試腳本引用 | 20+ 處 `require` | 更正為 15 處載入（23 支腳本提到 `better-sqlite3`），已改第三節 |
 | Docker 映像 | 需搬運 native module | repo 根目錄的 `Dockerfile` 以 `node:22-slim` 為基底、`pnpm install` 時編譯 `better-sqlite3`；已列入 README 涉及檔案 |
-| `SPEC.md` 跨進程陳述 | §119 過時 | 正確：`SPEC.md:119` 仍寫 cross-process concurrency is a documented v1 limitation |
+| `SPEC.md` 跨進程陳述 | §119 過時 | 正確：`SPEC.md:119` 原寫 cross-process concurrency is a documented v1 limitation，已依 TBD-3 另行修正 |

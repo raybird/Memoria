@@ -78,18 +78,14 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 
 ## Gherkin 核准紀錄
 - **核准 commit**: `待提交`
-- **核准來源**: 2026-12-04 使用者要求為 Memoria 評估建議 1「測試漸進轉型」建立本地 issue；具體驗收劇本與設計細節待使用者確認後核准。
+- **核准來源**: 2026-12-04 使用者看過 SCN-001～003 的清單後選「全部核准（建議）」，涵蓋 SCN-001、SCN-002、SCN-003。
 
-| Scenario | 核准日期 | 狀態 |
-| --- | --- | --- |
-| SCN-001 | - | 待核准 |
-| SCN-002 | - | 待核准 |
-| SCN-003 | - | 待核准 |
+全部 Scenario 於 2026-12-04 核准
 
 ## 重構步驟概要
-1. ⏳ **步驟 1：確認 TBD-1～3 並核准驗收劇本** — 待核准
-2. ⏳ **步驟 2：建立測試入口、型別檢查與首支示範 `*.test.ts`** — 待核准（對應 SCN-001、SCN-002）
-3. ⏳ **步驟 3：接入 CI 與更新常青文件並跑回歸驗證** — 待核准（對應 SCN-003）
+1. ✅ **步驟 1：確認 TBD-1～3 並核准驗收劇本** — 2026-12-04 完成
+2. ⏳ **步驟 2：建立測試入口、型別檢查與首支示範 `*.test.ts`** — 待實作（對應 SCN-001、SCN-002）
+3. ⏳ **步驟 3：接入 CI 與更新常青文件並跑回歸驗證** — 待實作（對應 SCN-003）
 
 ## 風險與首要驗證
 
@@ -99,9 +95,9 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 
 | 編號 | 事項 | 狀態 | 影響 |
 | --- | --- | --- | --- |
-| TBD-1 | 測試檔放置位置：`tests/**/*.test.ts`（建議，與 `src/` 隔離，另於 `tsconfig.json` 或 `tsconfig.test.json` 納入型別檢查）或 `src/**/*.test.ts` | 待確認 | 影響 `SCN-001` 與 `tsconfig.json` 設定 |
-| TBD-2 | 首支示範測試來源：新增獨立示範測試檔（建議，零動既有腳本）或將 `scripts/pure-fn-driver.mts`（22.9 KB）直接轉遷為 `tests/pure-functions.test.ts` 並保留舊入口相容 | 待確認 | 影響 `SCN-001`、`SCN-003` 與 `scripts/test-pure-functions.sh` 是否異動 |
-| TBD-3 | CI 執行位置：掛在 `.github/workflows/ci.yml` 的 `static` job（建議，免額外 runner 啟動秒數）或 `test` matrix 新增 `unit` group | 待確認 | 影響 `SCN-003` 與 CI 執行結構 |
+| TBD-1 | 測試檔放置位置：`tests/**/*.test.ts`（建議，與 `src/` 隔離，另於 `tsconfig.json` 或 `tsconfig.test.json` 納入型別檢查）或 `src/**/*.test.ts` | 已解決（2026-12-04 使用者選「tests/＋原 tsconfig」）：測試放 `tests/**/*.test.ts`，直接加進 `tsconfig.json` 的 include，`pnpm run check` 照舊只跑一次 tsc，不另建 tsconfig.test.json；代價是 `src/` 的型別檢查範圍多了測試檔，打包不受影響（esbuild 只從 `src/cli.ts` 進入） | 影響 `SCN-001` 與 `tsconfig.json` 設定 |
+| TBD-2 | 首支示範測試來源：新增獨立示範測試檔（建議，零動既有腳本）或將 `scripts/pure-fn-driver.mts`（22.9 KB）直接轉遷為 `tests/pure-functions.test.ts` 並保留舊入口相容 | 已解決（2026-12-04 使用者選「新增獨立測試」）：新增一支獨立的 `*.test.ts`，對象是 `pure-fn-driver.mts` 還沒測到的 `src/core` 純函式，既有腳本不動；代價是 pure-fn-driver 暫時仍留在 Bash 入口 | 影響 `SCN-001`、`SCN-003` 與 `scripts/test-pure-functions.sh` 是否異動 |
+| TBD-3 | CI 執行位置：掛在 `.github/workflows/ci.yml` 的 `static` job（建議，免額外 runner 啟動秒數）或 `test` matrix 新增 `unit` group | 已解決（2026-12-04 使用者選「static job」）：在 `static` job（Node 22）的 build 之後加一個 `pnpm run test:unit` 步驟，不新增 job；代價是 static job 的時間多了單元測試的執行時間 | 影響 `SCN-003` 與 CI 執行結構 |
 
 ## Timeline
 
@@ -109,9 +105,11 @@ Feature: 以 Node 內建 node:test 與 tsx 執行 TypeScript 測試
 | --- | --- |
 | 2026-12-04 | 依 Memoria 技術評估建議 1 建立 issue 草案與初始計畫，待確認 TBD-1～3 並核准 SCN-001～003 |
 | 2026-12-04 | 盤點核對：測試腳本數更正為 36 支；node:test 屬 Node 內建，不違反 project.md 不新增測試框架的 gate；--test 的路徑萬用字元要 Node 21 起才支援，test:unit 不能掛進 node18-smoke（細節見實作計畫） |
+| 2026-12-04 | TBD-1～3 依建議定案：tests/ 加進原 tsconfig、新增獨立示範測試、掛在 static job |
+| 2026-12-04 | SCN-001～003 核准，待實作 |
 
 ---
 **建立日期**: 2026-12-04  
 **分級**: Medium  
 **風險**: Low\
-**狀態**: 待核准
+**狀態**: 待實作

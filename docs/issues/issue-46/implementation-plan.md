@@ -1,6 +1,6 @@
 # Issue 46 實作計畫：以 `node:sqlite` 取代 `better-sqlite3`
 
-> 本 issue 分級為 **Large**、風險為 **High**。依 `docs/AGENTS.md`，下列高階 Phase 與首要驗證均待 [README.md](./README.md) 之 `TBD-1`～`TBD-3` 決策與 `SCN-001`～`SCN-004` 核准後，再以 `decompose` 細化為可執行 Task。
+> 本 issue 分級為 **Large**、風險為 **High**。依 `docs/AGENTS.md`，[README.md](./README.md) 的 `TBD-1`～`TBD-3` 與 `SCN-001`～`SCN-004` 已於 2026-12-04 定案並核准；下列高階 Phase 待以 `decompose` 細化為可執行 Task。
 
 ## 風險與首要驗證
 
@@ -10,7 +10,7 @@
 
 ### Phase 1：契約盤點與 `node:sqlite` 相容性探測（首要風險驗證）
 - **對應驗收**：`SCN-001`、`SCN-004`
-- **相依**：`TBD-1`、`TBD-2` 與 `SCN-001` 核准。
+- **相依**：無（TBD-1、TBD-2 已定案，SCN-001 已核准）。
 - **產出**：
   1. 全 repo `better-sqlite3` API 用法完整清冊（`pragma`、`transaction`/`.immediate()`、巢狀交易、`open`、`readonly`、`fileMustExist`、`SQLITE_BUSY` 錯誤碼、測試腳本引用點）。
   2. 可重跑探測腳本與實測報告：驗證 FTS5 `trigram` + `bm25()`、WAL、`busy_timeout = 5000` + `BEGIN IMMEDIATE` 雙進程競爭、`null`-prototype row 相容性、以及 `ExperimentalWarning` 對 CLI stderr 的影響。
@@ -25,7 +25,7 @@
 
 ### Phase 3：切換至 `node:sqlite`、移除 `better-sqlite3` 與更新測試／打包腳本
 - **對應驗收**：`SCN-002`、`SCN-003`、`SCN-004`
-- **相依**：Phase 2 完成、`TBD-1` 與 `SCN-002`～`SCN-004` 核准。
+- **相依**：Phase 2 完成。
 - **產出**：
   1. `connection.ts` / `schema.ts` / `verify.ts` 切換至 `node:sqlite` (`DatabaseSync`)。
   2. `package.json` 更新 `engines.node` 並移除 `better-sqlite3` / `@types/better-sqlite3`；`scripts/build.mjs` 移除 `external: ['better-sqlite3']`；`scripts/package-release-artifacts.sh` 移除 native module 打包檢查。
@@ -34,10 +34,10 @@
 
 ### Phase 4：無編譯工具鏈安裝驗證與常青文件同步
 - **對應驗收**：`SCN-003`
-- **相依**：Phase 3 完成、`TBD-3` 確認。
+- **相依**：Phase 3 完成。
 - **產出**：
   1. 通過 `scripts/test-npm-install.sh`、`scripts/test-no-clone-install.sh` 與無 `g++`/`make` 環境安裝驗證。
-  2. 同步 `README.md`、`README.zh-TW.md`、`SPEC.md`（含補齊 §119 過時跨進程限制描述）、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`AGENTS.md`、`CHANGELOG.md`。
+  2. 同步 `README.md`、`README.zh-TW.md`、`SPEC.md`（Node 版本門檻）、`docs/INSTALL.md`、`docs/OPERATIONS.md`、`AGENTS.md`、`CHANGELOG.md`。
 - **完成判準**：`pnpm run release:docs-check` 通過、安裝包無 `better-sqlite3` 且於乾淨目標 Node 環境 smoke 通過。
 
 ## 使用方式對照
@@ -62,4 +62,4 @@
 - [ ] `engines.node` 升級門檻與 semver 策略已拍板
 - [ ] 既有 v1.41.x SQLite 檔案無損相容
 - [ ] CI 5 大測試組與安裝測試全綠
-- [ ] 常青文件與 `SPEC.md` 過時跨進程敘述已同步
+- [ ] 常青文件已同步 Node 版本門檻與安裝說明
