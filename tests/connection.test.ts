@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { openDb, runTransaction, type DbConnection } from '../src/core/db/connection.js'
+import { closeAllConnections, openDb, runTransaction, withDb, type DbConnection } from '../src/core/db/connection.js'
 
 // runTransaction is the one transaction seam (issue-46): these pin the semantics the driver swap in
 // Phase 3 must keep. Each test opens its own file so a lock left behind cannot leak into the next.
@@ -73,5 +73,82 @@ describe('runTransaction', () => {
             /already inside a transaction/
         )
         assert.deepEqual(values(db), [])
+    })
+})
+
+// Binding semantics core relies on (issue-46 technical-analysis §7). better-sqlite3 behaves this way
+// natively; node:sqlite does the opposite on all three, so the connection layer has to keep them.
+describe('statement binding', () => {
+    let dir: string
+    let db: DbConnection
+    before(() => {
+        dir = mkdtempSync(path.join(tmpdir(), 'memoria-bind-'))
+        db = openDb(path.join(dir, 'bind.db'))
+        db.exec('CREATE TABLE t (a TEXT, b TEXT)')
+    })
+    after(() => {
+        db.close()
+        rmSync(dir, { recursive: true, force: true })
+    })
+    const last = (): { a: string | null; b: string | null } =>
+        db.prepare('SELECT a, b FROM t ORDER BY rowid DESC LIMIT 1').get() as { a: string | null; b: string | null }
+
+    it('binds a positional undefined as NULL', () => {
+        db.prepare('INSERT INTO t VALUES (?, ?)').run('x', undefined)
+        assert.deepEqual({ ...last() }, { a: 'x', b: null })
+    })
+
+    it('binds an undefined named value as NULL', () => {
+        db.prepare('INSERT INTO t VALUES (@a, @b)').run({ a: 'y', b: undefined })
+        assert.deepEqual({ ...last() }, { a: 'y', b: null })
+    })
+
+    it('ignores keys the statement does not use', () => {
+        db.prepare('INSERT INTO t VALUES (@a, @b)').run({ a: 'z', b: 'w', unused: 1 })
+        assert.deepEqual({ ...last() }, { a: 'z', b: 'w' })
+    })
+
+    it('refuses a named parameter missing from the object instead of writing NULL', () => {
+        const before = (db.prepare('SELECT COUNT(*) AS c FROM t').get() as { c: number }).c
+        assert.throws(() => db.prepare('INSERT INTO t VALUES (@a, @b)').run({ a: 'only-a' }), /b/)
+        assert.equal((db.prepare('SELECT COUNT(*) AS c FROM t').get() as { c: number }).c, before)
+    })
+
+    it('reports how many rows a write changed as a number', () => {
+        const info = db.prepare('UPDATE t SET b = b').run()
+        assert.equal(typeof info.changes, 'number')
+        assert.ok(info.changes > 0)
+    })
+})
+
+describe('withDb connection pool', () => {
+    let dir: string
+    before(() => { dir = mkdtempSync(path.join(tmpdir(), 'memoria-pool-')) })
+    after(() => {
+        closeAllConnections()
+        rmSync(dir, { recursive: true, force: true })
+    })
+
+    it('reuses one connection per path and mode', () => {
+        const file = path.join(dir, 'reuse.db')
+        const a = withDb(file, (db) => db)
+        const b = withDb(file, (db) => db)
+        const ro = withDb(file, { readonly: true }, (db) => db)
+        assert.equal(a, b)
+        assert.notEqual(a, ro)
+    })
+
+    it('opens a new connection after the pooled one was closed', () => {
+        const file = path.join(dir, 'reopen.db')
+        const first = withDb(file, (db) => db)
+        first.close()
+        const second = withDb(file, (db) => db)
+        assert.notEqual(second, first)
+        assert.deepEqual({ ...(withDb(file, (db) => db.prepare('SELECT 1 AS one').get()) as object) }, { one: 1 })
+    })
+
+    it('refuses to create a missing file when fileMustExist is set', () => {
+        const file = path.join(dir, 'missing.db')
+        assert.throws(() => withDb(file, { readonly: true, fileMustExist: true }, (db) => db))
     })
 })

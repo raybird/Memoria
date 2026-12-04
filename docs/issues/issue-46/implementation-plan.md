@@ -138,8 +138,21 @@
   - `tests/` 的綁定語意測試先紅後綠：照搬驅動時，綁定 `undefined` 拋錯、多給的鍵拋錯、缺鍵靜默寫入 NULL；改完後依序變成寫入 NULL、忽略多給的鍵、缺鍵拋錯。
   - `pnpm run check`、`pnpm run build`、`bash scripts/test-smoke.sh` 通過。
 - 驗證：外層全量回歸由 Task 3.6 負責；這一層用單元測試的紅綠燈。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04，本機 Node 22.20.0）：
+  - **連線層**：`connection.ts` 改以 `DatabaseSync` 實作，對 DB 模組只露出 `DbConnection`／`DbStatement` 介面（`prepare`、`exec`、`close`、`isOpen`、`isTransaction`，statement 只有 `run`、`get`、`all`）。呼叫端實際只用到這些成員，`pnpm run check` 0 錯誤，DB 模組不需改動。
+  - **綁定語意先紅後綠**：`tests/connection.test.ts` 新增 5 項綁定測試。
+    - 照搬驅動（直接用 `DatabaseSync`、不包綁定）時 4 項失敗：位置與具名的 `undefined` 都拋 `Provided value cannot be bound to SQLite parameter 2.`、多給的鍵拋 `Unknown named parameter 'unused'`、缺鍵沒有拋錯（`Missing expected exception.`）。
+    - 包上綁定處理後全綠：`undefined` 寫入 NULL、`setAllowUnknownNamedParameters(true)`、依 `sourceSQL` 解析的具名參數缺鍵時拋 `RangeError`。`run().changes` 一律轉成 number。
+  - **連線池先紅後綠**：新增 3 項連線池測試。「關閉池中的連線後再取應得到新連線」在 `isDbOpen` 照搬看 `open`（node:sqlite 的 `open` 是方法，永遠為真）時失敗，改看 `isOpen` 後通過。
+  - **交易**：`runTransaction` 改以 `BEGIN`／`BEGIN IMMEDIATE` 加 `COMMIT`／`ROLLBACK` 實作；Task 2.2 的 4 項測試在新驅動下全綠，巢狀依 Task 1.2 結論維持拋錯。
+  - **延遲載入**：`node:sqlite` 只以 `process.getBuiltinModule('node:sqlite')` 在第一次開連線時載入，`dist/cli.mjs` 中沒有靜態 import（唯一出現處是 `sqlite ??= process.getBuiltinModule("node:sqlite")`）。
+  - **`fileMustExist`**：唯讀開啟不存在的檔案本來就會失敗；讀寫開啟時先檢查檔案存在。連線池測試涵蓋唯讀情況。
+  - **打包**：`scripts/build.mjs` 拿掉 `external: ['better-sqlite3']`，`dist/cli.mjs` 不含 `better-sqlite3` 字樣，`node dist/cli.mjs --help` 正常。esbuild 的 `target: 'node18'` 留給 Task 3.5 隨版本門檻一起改。
+  - **完成判準**：`pnpm run check`、`pnpm run build` 通過；`pnpm run test:unit` 24 項全綠；`bash scripts/test-smoke.sh` 通過（stderr 有 SQLite ExperimentalWarning，由 Task 3.2 處理）。
+  - **提前跑 32 支腳本**（全量回歸仍由 Task 3.6 負責），27 支通過、5 支失敗：
+    - `test-cli-memory`、`test-migrations`、`test-bootstrap`、`test-repo-edge`：都是 SQLite ExperimentalWarning 混進被解析的 JSON（bootstrap 把警告兩行當成兩個失敗的 step）。以 `NODE_NO_WARNINGS=1` 診斷重跑後 4 支都通過。這是 Task 3.2 的紅燈基準。
+    - `test-vector-recall`：SCN-002（issue-35）`vector_hits` 預期 2、實際 1。新驅動 14 次失敗 2 次，better-sqlite3（b6ff0f4）10 次 0 次。以測試的暫時副本在失敗當下傾印：同一個向量庫上 helper 直接查詢也只回其中一則筆記的 2 列，緊接著再用 CLI 查詢又拿到兩則。結論：libSQL 近似索引對同一查詢的回傳不穩定，測試的前提檢查只驗了 helper 的其中一次呼叫；helper 是獨立行程，不經過 Memoria 的 SQLite 驅動，與本 issue 無關。已知限制，不在本 issue 修。
 
 ### Task 3.2 — CLI 入口只抑制 SQLite 的 ExperimentalWarning
 - 產出與範圍：依 Task 1.2 第 10 項的結論，在 `src/cli.ts`（打包後的 `dist/cli.mjs`）載入 `node:sqlite` 之前，只過濾 SQLite 的實驗性警告。腳本加 stderr 斷言。

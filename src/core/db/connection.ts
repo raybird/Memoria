@@ -1,7 +1,106 @@
-import Database from 'better-sqlite3'
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
 
-/** The connection type every DB module uses. Only this file names the driver (issue-46). */
-export type DbConnection = Database.Database
+/** What a write reports. `changes` is always a number (node:sqlite may hand back a bigint). */
+export interface DbRunResult {
+    changes: number
+    lastInsertRowid: number | bigint
+}
+
+/** A prepared statement. Rows come back as objects with a null prototype (issue-46 §7): JSON,
+ *  zod and spreading treat them like plain objects; calling Object.prototype methods on one does not. */
+export interface DbStatement {
+    run(...params: unknown[]): DbRunResult
+    get(...params: unknown[]): unknown
+    all(...params: unknown[]): unknown[]
+}
+
+/** The connection every DB module uses. Only this file names the driver (issue-46). */
+export interface DbConnection {
+    prepare(sql: string): DbStatement
+    exec(sql: string): void
+    close(): void
+    readonly isOpen: boolean
+    readonly isTransaction: boolean
+}
+
+// node:sqlite is loaded on first use rather than imported: on Node 22 loading it prints an
+// ExperimentalWarning, and the CLI entry has to install its filter before that happens (issue-46
+// §7 — a static import is evaluated before any code of the importing module can run).
+let sqlite: typeof import('node:sqlite') | undefined
+
+// Named parameters a statement uses. String literals, quoted identifiers and comments are removed
+// first so '@' or ':' inside them is not mistaken for a parameter.
+function namedParameters(sql: string): Set<string> {
+    const code = sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, ' ')
+    return new Set([...code.matchAll(/[@:$]([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]))
+}
+
+function isNamedObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value)
+}
+
+// Core was written against better-sqlite3's binding rules, and node:sqlite reverses all three
+// (issue-46 §7): undefined binds as NULL instead of throwing; an object key the SQL does not use is
+// ignored instead of rejected; a named parameter missing from the object is an error instead of a
+// silent NULL. Kept here so no call site has to know which driver runs underneath.
+class Statement implements DbStatement {
+    private names: Set<string> | undefined
+
+    constructor(private readonly stmt: StatementSync) {
+        stmt.setAllowUnknownNamedParameters(true)
+    }
+
+    private bind(params: unknown[]): never[] {
+        return params.map((value) => {
+            if (value === undefined) return null
+            if (!isNamedObject(value)) return value
+            this.names ??= namedParameters(this.stmt.sourceSQL)
+            for (const name of this.names) {
+                if (!(name in value)) throw new RangeError(`Missing named parameter "${name}"`)
+            }
+            const bound: Record<string, unknown> = {}
+            for (const [key, v] of Object.entries(value)) bound[key] = v === undefined ? null : v
+            return bound
+        }) as never[]
+    }
+
+    run(...params: unknown[]): DbRunResult {
+        const result = this.stmt.run(...this.bind(params))
+        return { changes: Number(result.changes), lastInsertRowid: result.lastInsertRowid }
+    }
+
+    get(...params: unknown[]): unknown {
+        return this.stmt.get(...this.bind(params))
+    }
+
+    all(...params: unknown[]): unknown[] {
+        return this.stmt.all(...this.bind(params))
+    }
+}
+
+class Connection implements DbConnection {
+    constructor(private readonly db: DatabaseSync) {}
+
+    prepare(sql: string): DbStatement {
+        return new Statement(this.db.prepare(sql))
+    }
+
+    exec(sql: string): void {
+        this.db.exec(sql)
+    }
+
+    close(): void {
+        this.db.close()
+    }
+
+    get isOpen(): boolean {
+        return this.db.isOpen
+    }
+
+    get isTransaction(): boolean {
+        return this.db.isTransaction
+    }
+}
 
 // Cached SQLite connections keyed by "<mode>:<dbPath>" so read-write and read-only
 // handles for the same file are pooled separately (a readonly caller keeps SQLite's
@@ -9,9 +108,9 @@ export type DbConnection = Database.Database
 const pool = new Map<string, DbConnection>()
 
 // How long a statement waits for another process's lock before failing with SQLITE_BUSY
-// ("database is locked"). Equal to better-sqlite3's default — spelled out so every connection
-// in core uses the same value on purpose, and changing it is one edit (issue-33). Writes are
-// synchronous millisecond transactions; 16 processes writing at once never hit it.
+// ("database is locked"). Spelled out so every connection in core uses the same value on purpose,
+// and changing it is one edit (issue-33). Writes are synchronous millisecond transactions; 16
+// processes writing at once never hit it.
 export const SQLITE_BUSY_TIMEOUT_MS = 5000
 
 export interface WithDbOptions {
@@ -23,18 +122,22 @@ export interface WithDbOptions {
  *  driver is named in this file only (issue-46). Callers that must not share a handle (verify's
  *  integrity check) open their own through this and close it themselves. */
 export function openDb(dbPath: string, opts: WithDbOptions = {}): DbConnection {
-    // better-sqlite3 rejects `undefined` for these flags — coerce to boolean.
-    return new Database(dbPath, {
-        readonly: Boolean(opts.readonly),
-        fileMustExist: Boolean(opts.fileMustExist),
+    // node:sqlite has no fileMustExist. A read-only open of a missing file already fails without
+    // creating it; a read-write one would create it, so that case is checked here first.
+    if (opts.fileMustExist && !opts.readonly && dbPath !== ':memory:') {
+        const { existsSync } = process.getBuiltinModule('node:fs')
+        if (!existsSync(dbPath)) throw new Error(`unable to open database file: ${dbPath} does not exist`)
+    }
+    sqlite ??= process.getBuiltinModule('node:sqlite')
+    return new Connection(new sqlite.DatabaseSync(dbPath, {
+        readOnly: Boolean(opts.readonly),
         timeout: SQLITE_BUSY_TIMEOUT_MS
-    })
+    }))
 }
 
-/** Whether a pooled connection can still run statements. One helper because drivers spell it
- *  differently: in node:sqlite `open` is a method and always truthy, the state is `isOpen`. */
+/** Whether a pooled connection can still run statements. */
 export function isDbOpen(db: DbConnection): boolean {
-    return db.open
+    return db.isOpen
 }
 
 /** `deferred` takes the write lock at the first write; `immediate` takes it at BEGIN, for a
@@ -45,16 +148,24 @@ export type TransactionMode = 'deferred' | 'immediate'
 /** Runs `fn` in one transaction: commits when it returns, rolls back when it throws.
  *
  *  A transaction inside another on the same connection is refused rather than nested. Core has none
- *  (measured across the full CI suite, issue-46 technical-analysis §6); better-sqlite3 would quietly
- *  turn one into a savepoint and node:sqlite fails at BEGIN, so a new one has to be designed, not
- *  inherited by accident. Pooled connections are shared per path, so calling another DB function
- *  from inside `fn` is how one would appear. */
+ *  (measured across the full CI suite, issue-46 technical-analysis §6); SQLite fails a second BEGIN,
+ *  so a nested one has to be designed (as a savepoint), not inherited by accident. Pooled
+ *  connections are shared per path, so calling another DB function from inside `fn` is how one
+ *  would appear. */
 export function runTransaction<T>(db: DbConnection, fn: () => T, mode: TransactionMode = 'deferred'): T {
-    if (db.inTransaction) {
+    if (db.isTransaction) {
         throw new Error('runTransaction: this connection is already inside a transaction; nested transactions are not supported')
     }
-    const tx = db.transaction(fn)
-    return mode === 'immediate' ? tx.immediate() : tx()
+    db.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN')
+    try {
+        const out = fn()
+        db.exec('COMMIT')
+        return out
+    } catch (error) {
+        // COMMIT itself can fail (a lock it could not get in time); either way nothing is kept.
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw error
+    }
 }
 
 function poolKey(dbPath: string, readonly: boolean): string {
