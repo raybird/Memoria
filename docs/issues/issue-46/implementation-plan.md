@@ -70,8 +70,8 @@
 - 驗收編號：風險證據（README「風險與首要驗證」的完成證據）
 - 完成判準：結論逐項引用探測輸出；使用者已看過結論，Go 或 Hold 記入 Timeline。
 - 驗證：文件類等價證據。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-04）：[technical-analysis.md 第八節](./technical-analysis.md)逐項引用第七節的探測輸出，結論為 Go；使用者看過結論後選「Go（建議）」，記入 README Timeline。
 
 ## Phase 2 — 連線與交易薄層收斂（仍用 better-sqlite3，行為不變）
 
@@ -235,7 +235,7 @@
 | SCN-004 | CLI 輸出契約：驗證主要 `--json` 命令 stdout 解析與 stderr 潔淨度 |
 
 ## 檢查清單
-- [ ] Phase 1 探測報告與 Go / Hold 結論已記錄並獲使用者確認
+- [x] Phase 1 探測報告與 Go / Hold 結論已記錄並獲使用者確認（2026-12-04，Go）
 - [x] `engines.node` 升級門檻與 semver 策略已拍板（TBD-1：`>=22.16`，major bump）
 - [ ] 既有 v1.41.x SQLite 檔案無損相容
 - [ ] CI 5 大測試組與安裝測試全綠
