@@ -7,7 +7,7 @@
 // (spec §24 — each stage retries independently).
 
 import { createHash, randomUUID } from 'node:crypto'
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { withDb } from './connection.js'
 import type { CommitInfo, GitRefSnapshot } from '../git/scanner.js'
 import type { NewGitEvent, RewritePatch } from '../git/change-detector.js'
@@ -34,7 +34,7 @@ export type RefSnapshotDelta = {
 }
 
 function insertEventsTx(
-    db: Database.Database,
+    db: DbConnection,
     repositoryId: string,
     worktreeId: string | null,
     events: NewGitEvent[],
@@ -246,7 +246,7 @@ export function updateWorktreeScanState(
 }
 
 /** Count scan runs by status for a repository (used by status/telemetry surfaces). */
-export function countPendingWork(db: Database.Database, repositoryId: string): { failed_scans: number } {
+export function countPendingWork(db: DbConnection, repositoryId: string): { failed_scans: number } {
     const row = db.prepare(`
       SELECT COUNT(*) AS failed FROM git_scan_runs WHERE repository_id = ? AND status = 'failed'
     `).get(repositoryId) as { failed: number }

@@ -5,7 +5,7 @@
 
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { withDb } from './connection.js'
 import type {
     GitWorktreeRecord,
@@ -108,7 +108,7 @@ function mapWorktree(row: WorktreeRow): GitWorktreeRecord {
     }
 }
 
-function latestInstanceForHost(db: Database.Database, repositoryId: string, hostId: string): InstanceRow | undefined {
+function latestInstanceForHost(db: DbConnection, repositoryId: string, hostId: string): InstanceRow | undefined {
     return db.prepare(`
       SELECT * FROM repository_instances
       WHERE repository_id = ? AND host_id = ?
@@ -117,7 +117,7 @@ function latestInstanceForHost(db: Database.Database, repositoryId: string, host
     `).get(repositoryId, hostId) as InstanceRow | undefined
 }
 
-function primaryWorktree(db: Database.Database, instanceId: string): WorktreeRow | undefined {
+function primaryWorktree(db: DbConnection, instanceId: string): WorktreeRow | undefined {
     return db.prepare(`
       SELECT * FROM git_worktrees
       WHERE repository_instance_id = ?
@@ -358,7 +358,7 @@ export function relocateRepositoryInstance(
     })())
 }
 
-function tableExists(db: Database.Database, name: string): boolean {
+function tableExists(db: DbConnection, name: string): boolean {
     return Boolean(db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name))
 }
 

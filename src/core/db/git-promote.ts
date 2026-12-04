@@ -7,7 +7,7 @@
 // milestone. Deterministic ids + INSERT OR IGNORE make the whole promotion idempotent.
 
 import { createHash } from 'node:crypto'
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { withDb } from './connection.js'
 import { clearSupersededBy, loadAttributes, markSupersededBy } from './memory-attributes.js'
 import type { GitSummaryRecord, GitSummaryType, RecallHitSource } from '../types.js'
@@ -230,7 +230,7 @@ export function updatePromotedSummary(dbPath: string, summary: GitSummaryRecord)
 }
 
 function insertDecision(
-    db: Database.Database,
+    db: DbConnection,
     summary: GitSummaryRecord,
     sessionId: string,
     eventId: string,

@@ -1,10 +1,11 @@
 import Database from 'better-sqlite3'
 import { SQLITE_BUSY_TIMEOUT_MS } from './connection.js'
+import type { DbConnection } from './connection.js'
 
 type Migration = {
     id: number
     name: string
-    up: (db: Database.Database) => void
+    up: (db: DbConnection) => void
 }
 
 const MIGRATIONS: Migration[] = [
@@ -551,7 +552,7 @@ const MIGRATIONS: Migration[] = [
     }
 ]
 
-function runMigrations(db: Database.Database): void {
+function runMigrations(db: DbConnection): void {
     db.exec(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         id INTEGER PRIMARY KEY,

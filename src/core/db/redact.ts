@@ -14,14 +14,14 @@
 // stays diffable. The salt is the database's own creation stamp, so two databases produce different
 // code names for the same name — enough to stop a casual reverse lookup, not a cryptographic claim.
 
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { createHash } from 'node:crypto'
 
 const FALLBACK_SALT = 'memoria-redact-v1'
 
 export type RedactionMap = Map<string, string>
 
-function resolveSalt(db: Database.Database): string {
+function resolveSalt(db: DbConnection): string {
     try {
         const row = db.prepare('SELECT applied_at FROM schema_migrations ORDER BY id ASC LIMIT 1').get() as
             { applied_at: string } | undefined
@@ -38,7 +38,7 @@ function codeName(prefix: string, value: string, salt: string): string {
 
 /** Build the entity → code-name map from what the database already knows. Longest names first, so
  *  replacing "acme-web-api" never leaves a dangling "acme-web" behind. */
-export function buildRedactionMap(db: Database.Database): RedactionMap {
+export function buildRedactionMap(db: DbConnection): RedactionMap {
     const salt = resolveSalt(db)
     const map: RedactionMap = new Map()
 
@@ -73,7 +73,7 @@ export function redactText(text: string, map: RedactionMap): string {
 
 /** Ref ids marked private. Both a note's session and its event carry the marker, so either id
  *  surfacing in an export resolves to the same decision. */
-export function loadPrivateRefs(db: Database.Database): Set<string> {
+export function loadPrivateRefs(db: DbConnection): Set<string> {
     try {
         const rows = db.prepare(`SELECT ref_id FROM memory_attributes WHERE sensitivity = 'private'`)
             .all() as Array<{ ref_id: string }>

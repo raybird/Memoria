@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3';
+import type { DbConnection } from './connection.js';
 import { z } from 'zod';
 import { withDb } from './connection.js';
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js';
@@ -17,10 +17,10 @@ export const memorySearchSchema = z.object({
     query: z.string().trim().min(1).max(2000), mode: z.enum(['keyword', 'vector']).default('keyword'),
     project: z.string().min(1).optional(), environment: z.boolean().default(false), include_superseded: z.boolean().default(false)
 }).refine(v => !(v.project && v.environment), 'project and environment are mutually exclusive');
-function hasTable(db: Database.Database, name: string): boolean {
+function hasTable(db: DbConnection, name: string): boolean {
     return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name));
 }
-function repositories(db: Database.Database): string[] {
+function repositories(db: DbConnection): string[] {
     if (!hasTable(db, 'repositories'))
         return [];
     return (db.prepare('SELECT DISTINCT name FROM repositories ORDER BY name').all() as {
@@ -36,7 +36,7 @@ export function queryMemoryFacets(dbPath: string): MemoryFacets {
         return { repositories: registered, environment_projects: projects.filter(p => !registered.includes(p)) };
     });
 }
-function markerJoin(db: Database.Database): string {
+function markerJoin(db: DbConnection): string {
     if (hasTable(db, 'memory_attributes'))
         return 'LEFT JOIN memory_attributes m ON m.ref_id = x.id';
     return 'LEFT JOIN (SELECT NULL AS ref_id, NULL AS retention, NULL AS sensitivity, NULL AS superseded_by, NULL AS note) m ON 0';
@@ -114,7 +114,7 @@ export function queryMemoryPage(dbPath: string, input: MemoryFilter = {}): Memor
         return { items: rows.map(row => item(row, filter.type)), total, page: filter.page, page_size: filter.page_size };
     });
 }
-function gitSource(db: Database.Database, ref: string): RecallHitSource | undefined {
+function gitSource(db: DbConnection, ref: string): RecallHitSource | undefined {
     if (!['memory_sources', 'git_summaries', 'git_summary_ranges', 'repositories'].every(t => hasTable(db, t)))
         return undefined;
     const row = db.prepare(`SELECT ms.source_type AS type,ms.source_id AS summary_id,ms.base_sha,ms.head_sha,r.source_ref AS branch,r.tag_name AS tag,repo.name AS repository

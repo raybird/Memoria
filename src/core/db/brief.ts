@@ -8,7 +8,7 @@
 // Read-only. Every optional table (memory_utility, the git_* family) is probed before use, so this
 // works unchanged on a DB that predates UFL or Git-Aware Memory.
 
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { withDb } from './connection.js'
 import { effectiveUtility, maybeParseJson, mergeNoteUtility, noteFingerprintOf, type UtilityCounts } from '../utils.js'
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js'
@@ -16,7 +16,7 @@ import { truncateText } from './mappers.js'
 import { loadAttributes } from './memory-attributes.js'
 import type { BriefData, BriefDecision, BriefMemory, BriefPinned, BriefRepository } from '../types.js'
 
-function tableExists(db: Database.Database, name: string): boolean {
+function tableExists(db: DbConnection, name: string): boolean {
     return Boolean(db.prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1`).get(name))
 }
 
@@ -37,7 +37,7 @@ export type BriefOptions = {
 /** Human-readable text + project for a mixed batch of session and event refs. Event content is a
  *  JSON string, so the readable field is surfaced rather than the raw blob. */
 function resolveRefTexts(
-    db: Database.Database,
+    db: DbConnection,
     ids: string[]
 ): Map<string, { text: string; project: string; timestamp: string }> {
     const texts = new Map<string, { text: string; project: string; timestamp: string }>()

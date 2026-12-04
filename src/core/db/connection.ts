@@ -1,9 +1,12 @@
 import Database from 'better-sqlite3'
 
+/** The connection type every DB module uses. Only this file names the driver (issue-46). */
+export type DbConnection = Database.Database
+
 // Cached SQLite connections keyed by "<mode>:<dbPath>" so read-write and read-only
 // handles for the same file are pooled separately (a readonly caller keeps SQLite's
 // write protection instead of silently borrowing a read-write handle).
-const pool = new Map<string, Database.Database>()
+const pool = new Map<string, DbConnection>()
 
 // How long a statement waits for another process's lock before failing with SQLITE_BUSY
 // ("database is locked"). Equal to better-sqlite3's default — spelled out so every connection
@@ -20,15 +23,15 @@ function poolKey(dbPath: string, readonly: boolean): string {
     return `${readonly ? 'ro' : 'rw'}:${dbPath}`
 }
 
-export function withDb<T>(dbPath: string, fn: (db: Database.Database) => T): T
-export function withDb<T>(dbPath: string, opts: WithDbOptions, fn: (db: Database.Database) => T): T
+export function withDb<T>(dbPath: string, fn: (db: DbConnection) => T): T
+export function withDb<T>(dbPath: string, opts: WithDbOptions, fn: (db: DbConnection) => T): T
 export function withDb<T>(
     dbPath: string,
-    optsOrFn: WithDbOptions | ((db: Database.Database) => T),
-    maybeFn?: (db: Database.Database) => T
+    optsOrFn: WithDbOptions | ((db: DbConnection) => T),
+    maybeFn?: (db: DbConnection) => T
 ): T {
     const opts = typeof optsOrFn === 'function' ? {} : optsOrFn
-    const fn = typeof optsOrFn === 'function' ? optsOrFn : maybeFn as (db: Database.Database) => T
+    const fn = typeof optsOrFn === 'function' ? optsOrFn : maybeFn as (db: DbConnection) => T
     const readonly = Boolean(opts.readonly)
 
     const key = poolKey(dbPath, readonly)

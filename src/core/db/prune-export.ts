@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { existsSync } from '../paths.js'
@@ -18,7 +18,7 @@ const UTILITY_RETAIN_THRESHOLD = 0.5
 // ref_id -> effective utility, for refs with a trusted signal. Empty when memory_utility is absent
 // (pre-Phase-3 DB) or nothing qualifies — so every caller degrades to its pre-Phase-3 behaviour and
 // prune stays byte-identical on any DB with no utility observations.
-function loadUtilityMeans(db: Database.Database, refIds: string[]): Map<string, number> {
+function loadUtilityMeans(db: DbConnection, refIds: string[]): Map<string, number> {
     const out = new Map<string, number>()
     // issue-40: a stale note is reached through its session, but its utility may sit on the event.
     const ids = [...new Set(refIds.filter((r) => typeof r === 'string' && r).flatMap((r) => [r, ...notePairOf(r)]))]
@@ -123,7 +123,7 @@ function pruneSkillsDuplicates(dbPath: string, dryRun: boolean): { duplicateGrou
 // rather than merely the newest. Utility only promotes a child above recency when its mean reaches
 // the retain threshold; otherwise recency decides, exactly as before. At zero utility data this
 // reproduces the prior `ORDER BY updated_at DESC` keep-newest behaviour.
-function orderChildrenForRetention<T extends { id: string; updated_at: string }>(db: Database.Database, children: T[]): T[] {
+function orderChildrenForRetention<T extends { id: string; updated_at: string }>(db: DbConnection, children: T[]): T[] {
     const nodeIds = children.map((c) => c.id)
     const placeholders = nodeIds.map(() => '?').join(',')
     const srcRows = db

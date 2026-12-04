@@ -5,7 +5,7 @@
 // so a database where nothing has been marked behaves exactly as it did before issue-5. This mirrors
 // the discipline UFL Phase 3 set with applyUtilityWeighting: new capability, zero-data no-op.
 
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { withDb } from './connection.js'
 import { computeDecayFactor } from './recall.js'
 import type { MemoryAttributes, MemoryRetention, MemorySensitivity, RecallHit } from '../types.js'
@@ -14,7 +14,7 @@ function nowIso(): string {
     return new Date().toISOString()
 }
 
-export function attributesTableExists(db: Database.Database): boolean {
+export function attributesTableExists(db: DbConnection): boolean {
     return Boolean(db
         .prepare(`SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'memory_attributes' LIMIT 1`)
         .get())
@@ -58,7 +58,7 @@ export function upsertMemoryAttributes(dbPath: string, refId: string, patch: Mem
 
 /** issue-42: mark `refId` superseded by `supersededBy`, inside the caller's transaction. A memory that
  *  is already superseded keeps the marker it has — whoever recorded that correction meant it. */
-export function markSupersededBy(db: Database.Database, refId: string, supersededBy: string): boolean {
+export function markSupersededBy(db: DbConnection, refId: string, supersededBy: string): boolean {
     const now = nowIso()
     return db.prepare(`
       INSERT INTO memory_attributes (ref_id, superseded_by, created_at, updated_at) VALUES (?, ?, ?, ?)
@@ -70,7 +70,7 @@ export function markSupersededBy(db: Database.Database, refId: string, supersede
 /** issue-42: lift a supersession marker, but only one that points at `supersededBy` — the inverse of
  *  markSupersededBy, so reviving a memory never undoes a correction recorded by anything else.
  *  upsertMemoryAttributes cannot do this: its COALESCE keeps a stored value when the patch is null. */
-export function clearSupersededBy(db: Database.Database, refId: string, supersededBy: string): boolean {
+export function clearSupersededBy(db: DbConnection, refId: string, supersededBy: string): boolean {
     return db.prepare(`
       UPDATE memory_attributes SET superseded_by = NULL, updated_at = ? WHERE ref_id = ? AND superseded_by = ?
     `).run(nowIso(), refId, supersededBy).changes > 0
@@ -88,12 +88,12 @@ export function getMemoryAttributes(dbPath: string, refIds: string[]): Map<strin
 /** Does this database carry migration 17's column? Readonly handles never run migrations, so a
  *  reader can meet a pre-issue-32 file; selecting a missing column there would throw, and the
  *  fail-open recall path would then silently drop every marker — durable included. */
-export function verifyColumnExists(db: Database.Database): boolean {
+export function verifyColumnExists(db: DbConnection): boolean {
     return (db.prepare('PRAGMA table_info(memory_attributes)').all() as Array<{ name: string }>)
         .some((column) => column.name === 'verify_cmd')
 }
 
-export function loadAttributes(db: Database.Database, refIds: string[]): Map<string, MemoryAttributes> {
+export function loadAttributes(db: DbConnection, refIds: string[]): Map<string, MemoryAttributes> {
     const map = new Map<string, MemoryAttributes>()
     if (refIds.length === 0 || !attributesTableExists(db)) return map
     const placeholders = refIds.map(() => '?').join(',')
@@ -190,7 +190,7 @@ export function memoryRefExists(dbPath: string, refId: string): boolean {
 }
 
 /** Ref ids that must survive stale pruning because they are marked durable. */
-export function loadDurableRefs(db: Database.Database, refIds: string[]): Set<string> {
+export function loadDurableRefs(db: DbConnection, refIds: string[]): Set<string> {
     const durable = new Set<string>()
     for (const [refId, attributes] of loadAttributes(db, refIds)) {
         if (attributes.retention === 'durable') durable.add(refId)

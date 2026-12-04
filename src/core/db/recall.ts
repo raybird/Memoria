@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3'
+import type { DbConnection } from './connection.js'
 import { existsSync } from '../paths.js'
 import { slugify, shortHash, deriveScope, maybeParseJson, normalizeSkillKey, parseCreatedAt, parseBoundaryDate, tokenizeQuery, tokenCoverage, effectiveUtility, mergeNoteUtility, notePairOf } from '../utils.js'
 import { safeDate } from '../utils.js'
@@ -486,7 +486,7 @@ function bm25ToRelevance(rank: number): number {
 }
 
 function queryRecallFts(
-    db: Database.Database,
+    db: DbConnection,
     query: string,
     match: string,
     projectFilter?: string,
@@ -556,7 +556,7 @@ export function recallKeyword(
 }
 
 function queryRecallLike(
-    db: Database.Database,
+    db: DbConnection,
     query: string,
     projectFilter?: string,
     scopeFilter?: string,

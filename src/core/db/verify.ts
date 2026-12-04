@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import { existsSync } from '../paths.js'
 import { initDatabase } from './schema.js'
 import { withDb, SQLITE_BUSY_TIMEOUT_MS } from './connection.js'
+import type { DbConnection } from './connection.js'
 import type { MemoriaPaths, VerifyStatus, VerifyCheck } from '../types.js'
 
 async function canWrite(targetPath: string): Promise<boolean> {
@@ -15,7 +16,7 @@ async function canWrite(targetPath: string): Promise<boolean> {
     }
 }
 
-function collectMissingColumns(db: Database.Database, table: string, expected: string[]): string[] {
+function collectMissingColumns(db: DbConnection, table: string, expected: string[]): string[] {
     const rows = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
     const actual = new Set(rows.map((r) => r.name))
     return expected.filter((c) => !actual.has(c))
@@ -44,7 +45,7 @@ function collectMissingColumns(db: Database.Database, table: string, expected: s
  * Rust/sqlx against the same schema, the same file, and the same cross-process writer.)
  */
 function checkIntegrity(dbPath: string, add: (id: string, status: VerifyStatus, detail: string) => void): void {
-    let db: Database.Database | null = null
+    let db: DbConnection | null = null
     try {
         db = new Database(dbPath, { readonly: true, fileMustExist: true, timeout: SQLITE_BUSY_TIMEOUT_MS })
         const rows = db.prepare('PRAGMA quick_check').all() as Array<{ quick_check?: string }>
