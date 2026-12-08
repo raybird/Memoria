@@ -2,7 +2,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import Database from 'better-sqlite3'
+import { openDatabase } from './sqlite.mjs'
 
 function parseArgs(argv) {
   const args = {
@@ -161,7 +161,7 @@ async function main() {
   const dbPath = path.join(args.memoriaHome, '.memory', 'sessions.db')
   const outDir = args.outDir ?? path.join(args.memoriaHome, '.memory', 'exports', 'mcp-bridge')
 
-  const db = new Database(dbPath, { readonly: true })
+  const db = openDatabase(dbPath, { readonly: true })
 
   try {
     const latestSession = db

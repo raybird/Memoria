@@ -145,6 +145,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-04 | Task 3.1 完成：連線層改接 `node:sqlite`，綁定語意與連線池行為以單元測試先紅後綠鎖住；提前跑的 32 支腳本中 4 支因 SQLite 實驗性警告混進 JSON 失敗（Task 3.2 處理），`test-vector-recall` SCN-002 的偶發失敗查明是 libSQL 近似索引所致、與驅動無關 |
 | 2026-12-08 | Task 3.2 完成：載入 `node:sqlite` 前只過濾 SQLite 的實驗性警告（裝在連線層，涵蓋 CLI、serve 與直接引用 core），smoke 新增 stderr 斷言並先紅後綠；32 支腳本全綠 |
 | 2026-12-08 | Task 3.3 完成：測試腳本與 driver 經共用 helper `scripts/lib/sqlite.cjs` 改用 `node:sqlite`，32 支腳本全綠；以 helper 層的讀寫變異確認 19 支用到它的腳本沒有假綠 |
+| 2026-12-08 | Task 3.4 完成：兩支技能腳本經同目錄的 `sqlite.mjs` 改用 `node:sqlite`，`test-mcp-e2e.sh` 新增無 better-sqlite3 環境的產出 payload 與推進游標測試並先紅後綠 |
 
 ---
 **建立日期**: 2026-12-04  

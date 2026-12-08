@@ -70,4 +70,41 @@ if [ "$LAST_ENTITY_COUNT" -ne 0 ]; then
   exit 1
 fi
 
+# issue-46 SCN-003: the two skill scripts ship in the package and run outside dist/cli.mjs, so they
+# must work where no better-sqlite3 can be resolved. Copied to a directory with no node_modules
+# above it, they build a payload and advance the sync cursor of the same data root, and say
+# nothing about SQLite's ExperimentalWarning on stderr.
+echo "[mcp-e2e] skill scripts run without better-sqlite3 (issue-46)"
+ISO_SKILL="$TMP_MEMORIA_HOME/iso46/skill/scripts"
+mkdir -p "$ISO_SKILL"
+cp "$ROOT_DIR/skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs" "$ROOT_DIR/skills/memoria-memory-sync/scripts/sqlite.mjs" \
+   "$ROOT_DIR/skills/memoria-memory-sync/scripts/update-mcp-sync-state.mjs" "$ISO_SKILL/"
+if (cd "$ISO_SKILL" && node --input-type=module -e "await import('better-sqlite3')" >/dev/null 2>&1); then
+  echo "  ✗ premise: better-sqlite3 still resolves from $ISO_SKILL"; exit 1
+fi
+ISO_OUT="$TMP_MEMORIA_HOME/iso46/out"
+if ! ISO_PAYLOAD=$(node "$ISO_SKILL/build-mcp-bridge-payload.mjs" --memoria-home "$TMP_MEMORIA_HOME" \
+    --sync-target iso46 --payload-mode full --out "$ISO_OUT" 2>"$TMP_MEMORIA_HOME/iso46/build.err"); then
+  echo "  ✗ build-mcp-bridge-payload failed:"; cat "$TMP_MEMORIA_HOME/iso46/build.err"; exit 1
+fi
+if ! node "$ISO_SKILL/update-mcp-sync-state.mjs" --payload "$ISO_PAYLOAD" \
+    >/dev/null 2>"$TMP_MEMORIA_HOME/iso46/update.err"; then
+  echo "  ✗ update-mcp-sync-state failed:"; cat "$TMP_MEMORIA_HOME/iso46/update.err"; exit 1
+fi
+if grep -q "ExperimentalWarning: SQLite" "$TMP_MEMORIA_HOME/iso46/build.err" "$TMP_MEMORIA_HOME/iso46/update.err"; then
+  echo "  ✗ a skill script printed the SQLite ExperimentalWarning"; cat "$TMP_MEMORIA_HOME/iso46/"*.err; exit 1
+fi
+node -e "
+const fs = require('node:fs');
+const p = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+if (!Array.isArray(p.entities) || p.entities.length === 0) throw new Error('payload has no entities');
+const Database = require(process.argv[3] + '/scripts/lib/sqlite.cjs');
+const db = new Database(process.argv[2], { readonly: true });
+const row = db.prepare('SELECT cursor_updated_at FROM memory_sync_state WHERE target = ?').get('iso46');
+db.close();
+if (!row || row.cursor_updated_at !== p.sync.cursor_after) {
+  throw new Error('sync cursor not advanced: ' + JSON.stringify(row) + ' vs ' + p.sync.cursor_after);
+}
+" "$ISO_PAYLOAD" "$TMP_MEMORIA_HOME/.memory/sessions.db" "$ROOT_DIR"
+
 echo "[mcp-e2e] ok"

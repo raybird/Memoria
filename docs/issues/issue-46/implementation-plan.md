@@ -205,8 +205,20 @@
   - 綠燈：改完後在同一環境產出 payload、推進同步游標，stderr 不含 SQLite 警告。
   - `test-repo-promotion.sh` 的既有呼叫通過。
 - 驗證：腳本層外部行為測試，單迴圈：腳本沒有獨立的單元層。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08，本機 Node 22.20.0）：
+  - **實作**：新增同目錄的共用模組 `skills/memoria-memory-sync/scripts/sqlite.mjs`。它先裝上與 core 相同的警告過濾，再以 `process.getBuiltinModule('node:sqlite')` 載入，匯出 `openDatabase(path, { readonly })`。兩支腳本改 import 它，唯讀開啟改用 `readOnly`；`update-mcp-sync-state.mjs` 的 `db.transaction()` 改成 `BEGIN`／`COMMIT`，出錯時 `ROLLBACK`。
+    - 抽成共用模組而不是各寫一份：兩支腳本在安裝目錄的 `skills/memoria-memory-sync/scripts/` 原地執行（`setup-plan.ts`、`doctor.ts` 都指向這個路徑），`package.json` 的 `files` 也整個目錄一起發布，不會被個別複製。
+    - 兩支腳本只綁定位置參數，值都有定義，不受 node:sqlite 綁定差異（technical-analysis.md 第七節）影響。
+  - **測試**：`scripts/test-mcp-e2e.sh` 新增「skill scripts run without better-sqlite3 (issue-46)」一段。
+    - 把兩支腳本與 `sqlite.mjs` 複製到上層沒有 `node_modules` 的隔離目錄，先確認那裡解析不到 `better-sqlite3`（前提檢查）。
+    - 對同一個資料根以 `--payload-mode full` 產出 payload，再推進游標。斷言：payload 有 entities、`memory_sync_state` 的游標等於 payload 的 `cursor_after`、兩支腳本的 stderr 都不含 `ExperimentalWarning: SQLite`。
+  - **紅燈**：改動前，這段失敗於 `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'better-sqlite3' imported from …/iso46/skill/scripts/build-mcp-bridge-payload.mjs`。
+  - **綠燈**：改動後 `test-mcp-e2e.sh` 通過。
+  - **變異檢查**（暫時改動，已還原並以 `cmp` 確認）：
+    - 拿掉 `sqlite.mjs` 的過濾：失敗於 `✗ a skill script printed the SQLite ExperimentalWarning`。
+    - 只改壞隔離目錄那份 `update-mcp-sync-state.mjs`、讓它不寫游標：失敗於 `sync cursor not advanced: undefined vs …`。改壞原地那份則會先被既有的增量檢查抓到（`Expected second payload to be incremental no-op`），所以另外只改隔離那份，確認新斷言本身有作用。
+  - **既有呼叫**：`test-repo-promotion.sh` 通過，輸出沒有 SQLite 警告。`pnpm run release:docs-check`、`node scripts/check-deployed-skill-sync.mjs` 通過。`check-delivery-parity.mjs` 需要打包出的 tarball，由 Task 3.5、4.1 執行。
 
 ### Task 3.5 — 移除依賴、調整版本門檻與打包
 - 產出與範圍：

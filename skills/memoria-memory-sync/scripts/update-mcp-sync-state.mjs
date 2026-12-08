@@ -2,7 +2,7 @@
 
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import Database from 'better-sqlite3'
+import { openDatabase } from './sqlite.mjs'
 
 function parseArgs(argv) {
   const args = {
@@ -57,7 +57,7 @@ async function main() {
     ? payload.sync.changed_node_ids.map((id) => String(id)).filter(Boolean)
     : []
 
-  const db = new Database(dbPath)
+  const db = openDatabase(dbPath)
   try {
     const upsertSync = db.prepare(`
       INSERT OR REPLACE INTO memory_sync_state (target, cursor_updated_at, updated_at)
@@ -67,14 +67,17 @@ async function main() {
     const markNode = db.prepare('UPDATE memory_nodes SET last_synced_at = ? WHERE id = ?')
 
     const nowIso = new Date().toISOString()
-    const tx = db.transaction(() => {
+    db.exec('BEGIN')
+    try {
       upsertSync.run(target, cursorAfter, nowIso)
       for (const id of changedNodeIds) {
         markNode.run(nowIso, id)
       }
-    })
-
-    tx()
+      db.exec('COMMIT')
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK')
+      throw error
+    }
     console.log(`Updated sync cursor for ${target}: ${cursorAfter}; nodes=${changedNodeIds.length}`)
   } finally {
     db.close()
