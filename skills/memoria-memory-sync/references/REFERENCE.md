@@ -136,9 +136,10 @@ Suggested runtime pattern:
 2. Build bridge payload: `node skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs --memoria-home <path>`
 3. Optional enhancement command if `LIBSQL_URL` is set
 4. Optional semantic ingest if `MEMORIA_VECTOR_ENABLE=1`: embeds the same payload with
-   `skills/memoria-vector/vector-ingest.mjs`. It runs only when `LIBSQL_URL` is set too, after the
-   MCP ingest; under the default `MEMORIA_MCP_STRICT=1` a failed MCP ingest exits before it. A
-   failure of this step is logged and the run continues
+   `skills/memoria-vector/vector-ingest.mjs`. It runs only when `LIBSQL_URL` is set too, after
+   step 3 (the custom enhancement command or the built-in MCP ingest); under the default
+   `MEMORIA_MCP_STRICT=1` a failed step 3 exits before it. A failure of this step is logged and the
+   run continues
 5. Report enhancement status explicitly (ran/skipped/failed)
 
 Helper wrapper in this skill:
