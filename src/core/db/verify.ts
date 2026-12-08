@@ -46,7 +46,7 @@ function collectMissingColumns(db: DbConnection, table: string, expected: string
 function checkIntegrity(dbPath: string, add: (id: string, status: VerifyStatus, detail: string) => void): void {
     let db: DbConnection | null = null
     try {
-        db = openDb(dbPath, { readonly: true, fileMustExist: true })
+        db = openDb(dbPath, { readonly: true })
         const rows = db.prepare('PRAGMA quick_check').all() as Array<{ quick_check?: string }>
 
         if (rows.length === 0) {
@@ -112,7 +112,7 @@ export async function runVerify(paths: MemoriaPaths): Promise<{ ok: boolean; che
     }
 
     try {
-        withDb(paths.dbPath, { readonly: true, fileMustExist: true }, (db) => {
+        withDb(paths.dbPath, { readonly: true }, (db) => {
 
             const tableRows = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]
             const tableSet = new Set(tableRows.map((r) => r.name))

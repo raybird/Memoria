@@ -28,7 +28,7 @@ function repositories(db: DbConnection): string[] {
     }[]).map(r => r.name);
 }
 export function queryMemoryFacets(dbPath: string): MemoryFacets {
-    return withDb(dbPath, { readonly: true, fileMustExist: true }, db => {
+    return withDb(dbPath, { readonly: true }, db => {
         const registered = repositories(db);
         const projects = (db.prepare('SELECT DISTINCT project FROM sessions WHERE project IS NOT NULL ORDER BY project').all() as {
             project: string;
@@ -81,7 +81,7 @@ function item(row: Row, kind: MemoryKind): MemoryItem {
 }
 export function queryMemoryPage(dbPath: string, input: MemoryFilter = {}): MemoryPage {
     const filter = memoryFilterSchema.parse(input);
-    return withDb(dbPath, { readonly: true, fileMustExist: true }, db => {
+    return withDb(dbPath, { readonly: true }, db => {
         const clauses: string[] = [];
         const params: (string | number)[] = [];
         if (filter.project) {
@@ -124,7 +124,7 @@ function gitSource(db: DbConnection, ref: string): RecallHitSource | undefined {
 export function queryMemoryDetail(dbPath: string, ref: string, kind?: MemoryKind): MemoryDetail {
     if (!ref || ref.length > 1024)
         throw new Error('invalid memory reference');
-    return withDb(dbPath, { readonly: true, fileMustExist: true }, db => {
+    return withDb(dbPath, { readonly: true }, db => {
         const kinds: MemoryKind[] = kind ? [z.enum(['decision', 'skill', 'session']).parse(kind)] : ['decision', 'skill', 'session'];
         for (const type of kinds) {
             const row = db.prepare(`SELECT x.*,m.retention,m.sensitivity,m.superseded_by,m.note FROM (${sourceSql(type)}) x ${markerJoin(db)} WHERE x.id=?`).get(ref) as Row | undefined;

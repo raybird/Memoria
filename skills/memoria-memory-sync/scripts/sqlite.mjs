@@ -16,7 +16,12 @@ process.emitWarning = function (warning, ...rest) {
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite')
 
+// How long a statement waits for another process's lock before failing with "database is locked".
+// Same value as core's SQLITE_BUSY_TIMEOUT_MS (src/core/db/connection.ts), and what better-sqlite3
+// waited by default; node:sqlite waits 0 unless told (issue-46 review M-1).
+export const BUSY_TIMEOUT_MS = 5000
+
 /** Opens `dbPath`; `readonly` opens it read-only and fails if the file does not exist. */
 export function openDatabase(dbPath, { readonly = false } = {}) {
-  return new DatabaseSync(dbPath, { readOnly: readonly })
+  return new DatabaseSync(dbPath, { readOnly: readonly, timeout: BUSY_TIMEOUT_MS })
 }

@@ -107,4 +107,38 @@ if (!row || row.cursor_updated_at !== p.sync.cursor_after) {
 }
 " "$ISO_PAYLOAD" "$TMP_MEMORIA_HOME/.memory/sessions.db" "$ROOT_DIR"
 
+# better-sqlite3 waited 5 s for another process's lock by default; node:sqlite waits 0 unless told.
+# With another process holding the lock for 1.5 s, both scripts wait it out instead of failing with
+# "database is locked" (issue-46 review M-1). EXCLUSIVE is what a reader meets while a writer
+# commits; IMMEDIATE is what a writer meets while another writer is in a transaction.
+echo "[mcp-e2e] skill scripts wait out another process's lock (issue-46)"
+hold_lock46() { # $1 BEGIN mode, $2 milliseconds; returns once the lock is held
+  local flag="$TMP_MEMORIA_HOME/iso46/locked.$1"
+  rm -f "$flag"
+  node -e "
+const Database = require(process.argv[1] + '/scripts/lib/sqlite.cjs');
+const db = new Database(process.argv[2]);
+db.exec('BEGIN ' + process.argv[3]);
+require('node:fs').writeFileSync(process.argv[4], 'locked');
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.argv[5]));
+db.exec('COMMIT');
+db.close();
+" "$ROOT_DIR" "$TMP_MEMORIA_HOME/.memory/sessions.db" "$1" "$flag" "$2" &
+  HOLDER46=$!
+  for _ in $(seq 1 100); do [ -f "$flag" ] && return 0; sleep 0.05; done
+  echo "  ✗ premise: the lock holder never took the $1 lock"; exit 1
+}
+hold_lock46 EXCLUSIVE 1500
+if ! ISO_PAYLOAD2=$(node "$ISO_SKILL/build-mcp-bridge-payload.mjs" --memoria-home "$TMP_MEMORIA_HOME" \
+    --sync-target iso46b --payload-mode full --out "$ISO_OUT-locked" 2>"$TMP_MEMORIA_HOME/iso46/build-locked.err"); then
+  echo "  ✗ build-mcp-bridge-payload gave up on the lock:"; cat "$TMP_MEMORIA_HOME/iso46/build-locked.err"; exit 1
+fi
+wait "$HOLDER46"
+hold_lock46 IMMEDIATE 1500
+if ! node "$ISO_SKILL/update-mcp-sync-state.mjs" --payload "$ISO_PAYLOAD2" \
+    >/dev/null 2>"$TMP_MEMORIA_HOME/iso46/update-locked.err"; then
+  echo "  ✗ update-mcp-sync-state gave up on the lock:"; cat "$TMP_MEMORIA_HOME/iso46/update-locked.err"; exit 1
+fi
+wait "$HOLDER46"
+
 echo "[mcp-e2e] ok"

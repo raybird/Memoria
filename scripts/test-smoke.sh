@@ -231,6 +231,7 @@ process.on('beforeExit', () => {
   if (sent) return
   sent = true
   process.emitWarning('raised after the database was opened', 'Issue46OtherWarning')
+  process.emitWarning('issue-46 probe feature is experimental', 'ExperimentalWarning')
 })
 JS
   git -C "$WARN_DIR/repo" init -q
@@ -245,6 +246,10 @@ JS
     fi
     if ! grep -q "Issue46OtherWarning: raised after the database was opened" "$WARN_DIR/err"; then
       echo "  ✗ $label: a non-SQLite warning no longer reaches stderr"; cat "$WARN_DIR/err"; exit 1
+    fi
+    # The filter keys on the message, not just the type: another ExperimentalWarning still shows.
+    if ! grep -q "ExperimentalWarning: issue-46 probe feature is experimental" "$WARN_DIR/err"; then
+      echo "  ✗ $label: a non-SQLite ExperimentalWarning no longer reaches stderr"; cat "$WARN_DIR/err"; exit 1
     fi
     if [ "$kind" = json ]; then
       node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$WARN_DIR/out" \

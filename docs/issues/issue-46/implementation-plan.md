@@ -275,6 +275,7 @@
     - 第一輪 10 個 job 中 9 個通過，含 `npm install (macos-latest)`、`npm install (ubuntu-latest)`、`Node 22.16 smoke (min supported)`、`Package + no-clone install`、E2E core／adapters／wiki／repo。
     - `E2E (http-mcp)` 失敗於 `✗ 2 of 224 recalls failed during a large ingest`：`test-vector-recall.sh` 已知的偶發失敗（2026-11-26 決定遇到時重跑），測的是向量 helper 在大量 ingest 期間的回應。
     - 依該決定以 `gh run rerun --failed` 重跑，`E2E (http-mcp)` 通過，整個 run 結論 success。
+  - **GitHub Actions，完整範圍 HEAD**（2026-12-08，審查 S-3 補記）：run 47986805092（head 17a399f）第 1 輪 `E2E (http-mcp)` 失敗於另一種型態：`test-vector-recall.sh` issue-35 SCN-006 的 `CLI 與 HTTP 的 meta 不同：[1,true,2,true]`，與 Task 3.1 記錄的 SCN-002 `vector_hits` 偶發失敗同源（libSQL 近似索引對同一個庫重複查詢，回傳列數會跳動；審查者不經 core 直接用 helper 重現）。重跑後 10 個 job 全部通過。近 3 次 run 有 2 次在 http-mcp 失敗，測試前提的不穩定另開 issue-48 追蹤（使用者 2026-12-08 決定），本 issue 不修。
 
 ## Phase 4 — 無編譯工具鏈安裝驗證與常青文件
 
@@ -322,7 +323,36 @@
     - `CHANGELOG.md` `[Unreleased]`：breaking change（Node 22.16、改用 `node:sqlite`）、警告過濾，以及 Compatibility and upgrade 四點（先升級 Node、既有資料不需遷移、技能腳本需要同目錄的 `sqlite.mjs`、發行物與 Docker 不再有原生模組）。
   - **未改**：`SPEC.md`、`docs/OPERATIONS.md`、`docs/MCP_INTEGRATION.md` 沒有相關字樣；`docs/_templates/architecture-template.md` 是範本示意值；`skills/memoria-vector/deps.mjs` 的 Node 18.18 是 issue-25 當時的量測紀錄；HANDOVER、RFC、superpowers 計畫與各 issue 文件是歷史紀錄。
   - **完成判準**：`pnpm run release:docs-check` 通過（v1.41.2），`node scripts/check-deployed-skill-sync.mjs` 通過。在 README 兩份、`AGENTS.md`、`CLAUDE.md`、`SPEC.md`、`docs/INSTALL.md`、`OPERATIONS.md`、`MCP_INTEGRATION.md`、`API.md`、`docs/agents/*.md`、技能的 SKILL／references／deployed／resources 文件、`Dockerfile`、`ci.yml` 中 grep `better-sqlite3`、`>= 18`、`≥ 18`、`Node.js 18`、`Node 18`、`node18`：0 筆。CHANGELOG 只有 `[Unreleased]` 說明本次變更的 3 處與舊版本紀錄。
-  - **已知限制**：CLI 本身沒有在啟動時檢查 Node 版本。在 22.16 之前的版本直接執行，錯誤會發生在開啟資料庫時，訊息不會指出版本門檻；門檻由 `engines`、`preflight` 與 `install.sh` 把關。
+  - **已知限制**：CLI 本身沒有在啟動時檢查 Node 版本。在 22.16 之前的版本直接執行，錯誤會發生在開啟資料庫時，訊息不會指出版本門檻；門檻由 `engines`、`preflight` 與 `install.sh` 把關。（已由 Task 4.3 的 S-2 解決。）
+
+### Task 4.3 — 處理完整範圍審查的發現（review-17a399f.md）
+- 產出與範圍：修正 MUST FIX M-1；依使用者 2026-12-08 的決定一併處理 S-1、S-2、S-3、N-1～N-5，N-6、N-7 記入 README 待確認事項不修。
+- 相依：Task 4.1、Task 4.2
+- 驗收編號：SCN-003（M-1 使它在併發下成立）、SCN-004（N-4 加強斷言）；S-2 補強 SCN-001 的版本門檻
+- 完成判準：每項發現有修正與證據（行為變更先紅後綠，並以變異確認測試抓得到）；全量回歸與 Node 22.16.0 的 unit、smoke 通過。
+- 驗證：外部行為（技能腳本在別的程序持鎖時仍成功、舊 Node 的錯誤訊息）加單元測試。
+- 狀態：✅ 已完成
+- 證據（2026-12-08）：
+  - **M-1＋S-1＋N-5（busy timeout 與複本）**：
+    - `skills/memoria-memory-sync/scripts/sqlite.mjs` 的 `openDatabase` 加 `timeout: BUSY_TIMEOUT_MS`（5000，與 core 的 `SQLITE_BUSY_TIMEOUT_MS` 及 better-sqlite3 的預設值相同）。
+    - `scripts/lib/sqlite.cjs` 不再自帶過濾與連線，改以 `require` 包一層技能那份（`require(esm)`，Node 22.16.0 與 22.20.0 都不印額外警告），測試 helper 跟著有 timeout，core 以外只剩一份。
+    - `scripts/test-mcp-e2e.sh` 新增「skill scripts wait out another process's lock」：另一個程序以 `BEGIN EXCLUSIVE` 持鎖 1.5 秒時跑 build 腳本、以 `BEGIN IMMEDIATE` 持鎖時跑 update 腳本，兩支都要成功。
+    - 紅燈（修正前）：`✗ build-mcp-bridge-payload gave up on the lock: database is locked`；update 腳本另以同樣條件手動重現，23 毫秒 exit 1、`database is locked`。
+    - 綠燈：修正後通過。變異：`timeout: 0` → build 那條失敗；`timeout: readonly ? BUSY_TIMEOUT_MS : 0` → update 那條失敗；兩個變異都還原。
+  - **S-2（舊 Node 的錯誤訊息）**：
+    - `src/core/db/connection.ts` 新增 `MIN_NODE_VERSION`、`isSupportedNodeVersion`、`assertSupportedNodeVersion`，`loadSqlite` 先檢查；`src/cli/preflight.ts` 的 `nodeVersionCheck` 改用同一個判斷（經 `src/core/index.ts` 匯出），門檻只寫在一處。
+    - 單元測試 `assertSupportedNodeVersion`：先紅（匯出不存在），後綠；既有 4 項 preflight 測試照常通過。
+    - 外部行為：重新 build 後以 Node 20.19.2、20.12.2、18.18.2 執行 `dist/cli.mjs init`，都 exit 1 並印出 `Memoria needs Node.js >= 22.16 for its built-in SQLite (node:sqlite with FTS5); this is Node.js 20.19.2. Upgrade Node.js, for example with nvm or fnm.`（版本號依實際）；22.16.0 正常初始化。修正前分別是 `Cannot read properties of undefined (reading 'DatabaseSync')` 與 `process.getBuiltinModule is not a function`（審查者實測）。
+  - **S-3**：Task 3.6 證據補上 run 47986805092 的兩輪結果與 SCN-006 失敗型態；另開 issue-48。
+  - **N-1**：拿掉 `WithDbOptions.fileMustExist` 與讀寫模式的檢查（死碼），`verify.ts`、`memory-browser.ts` 的 5 個呼叫點跟著拿掉這個旗標；原測試改為「唯讀開啟不存在的檔會失敗，且不會建立檔案」並多斷言檔案不存在。
+  - **N-2**：`runTransaction` 遇到回傳 thenable 的 `fn` 會拋錯並 ROLLBACK；ROLLBACK 本身失敗時改為拋出原本的錯誤。兩項單元測試先紅（`Missing expected exception`；原錯誤被 `database is not open` 蓋掉）後綠。
+  - **N-3**：單元測試「SQL 字面字串、引號識別字與註解裡的 `@`／`:`／`$` 不算參數」。這是補上缺漏的特性測試，現行程式本來就通過；變異（拿掉剝除字面值的那行）會讓它失敗，已還原。
+  - **N-4**：smoke 的警告段在 `beforeExit` 多發一條訊息不含 SQLite 的 `ExperimentalWarning`，斷言它仍出現在 stderr。變異（過濾器改成吞掉所有 ExperimentalWarning）會讓 `recall --json` 那條失敗，舊斷言抓不到這個變異；已還原並重新 build。
+  - **N-5 另一半**：拿掉只轉讀 `db.isOpen` 的 `isDbOpen`，`withDb` 直接讀屬性。
+  - **文件**：`docs/agents/architecture.md` 改寫 busy timeout 的說法（core 與技能腳本各自設 5000、要一起改）、交易函式必須同步、載入前的版本檢查、測試 helper 包技能那份；CHANGELOG `[Unreleased]` 的升級說明改為 CLI 會印出寫明 22.16 的錯誤，技能腳本那點補上會等 5 秒的鎖。
+  - **回歸**（Node 22.20.0，全部加測試前綴）：`pnpm run check`、`build`、`node dist/cli.mjs --help`、`test:unit`（33 項）、`bash -n install.sh`、`release:docs-check`、`check-deployed-skill-sync`，CI 五組 32 支腳本，`test-installer-platform`、`test-service-manager`、`test-npm-install`，`release:package` 後的 `test-no-clone-install`：44 項全部 exit 0，所有 log 都沒有 `ExperimentalWarning: SQLite`。
+  - **Node 22.16.0**：`test:unit` 33 項通過，`test-smoke.sh` 通過且警告段實際執行，`test-mcp-e2e.sh` 通過（含持鎖段）。
+  - **影響分析**：`runTransaction`（27 個直接呼叫者）、`openDb`／`loadSqlite`（所有 DB 存取）為 CRITICAL，已告知使用者；在支援的 Node 上不改變它們既有呼叫者的行為，由上列全量回歸確認。
 
 ## 使用方式對照
 

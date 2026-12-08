@@ -1,9 +1,11 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { closeAllConnections, openDb, runTransaction, withDb, type DbConnection } from '../src/core/db/connection.js'
+import {
+    assertSupportedNodeVersion, closeAllConnections, openDb, runTransaction, withDb, type DbConnection
+} from '../src/core/db/connection.js'
 
 // runTransaction is the one transaction seam (issue-46): these pin the semantics the driver swap in
 // Phase 3 must keep. Each test opens its own file so a lock left behind cannot leak into the next.
@@ -25,7 +27,7 @@ describe('runTransaction', () => {
 
     before(() => { dir = mkdtempSync(path.join(tmpdir(), 'memoria-tx-')) })
     after(() => {
-        for (const db of opened) db.close()
+        for (const db of opened) if (db.isOpen) db.close()
         rmSync(dir, { recursive: true, force: true })
     })
 
@@ -74,6 +76,26 @@ describe('runTransaction', () => {
         )
         assert.deepEqual(values(db), [])
     })
+
+    // better-sqlite3 refused this too: COMMIT would run before the awaited work, outside the
+    // transaction (issue-46 review N-2).
+    it('refuses a function that returns a promise and keeps nothing it wrote', () => {
+        const db = fresh('async.db')
+        assert.throws(
+            () => runTransaction(db, async () => { db.prepare('INSERT INTO t VALUES (?)').run('before-await') }),
+            /returned a promise/
+        )
+        assert.equal(db.isTransaction, false)
+        assert.deepEqual(values(db), [])
+    })
+
+    it('reports the error from fn even when rolling back fails too', () => {
+        const db = fresh('rollback-fails.db')
+        assert.throws(
+            () => runTransaction(db, () => { db.close(); throw new Error('the original failure') }),
+            /the original failure/
+        )
+    })
 })
 
 // Binding semantics core relies on (issue-46 technical-analysis §7). better-sqlite3 behaves this way
@@ -114,6 +136,12 @@ describe('statement binding', () => {
         assert.equal((db.prepare('SELECT COUNT(*) AS c FROM t').get() as { c: number }).c, before)
     })
 
+    it('does not take @, : or $ inside literals, quoted identifiers or comments for parameters', () => {
+        db.prepare(`INSERT INTO t ("a", b) VALUES (@a, '@b :c $d') -- @e
+            /* :f */`).run({ a: 'q' })
+        assert.deepEqual({ ...last() }, { a: 'q', b: '@b :c $d' })
+    })
+
     it('reports how many rows a write changed as a number', () => {
         const info = db.prepare('UPDATE t SET b = b').run()
         assert.equal(typeof info.changes, 'number')
@@ -147,8 +175,23 @@ describe('withDb connection pool', () => {
         assert.deepEqual({ ...(withDb(file, (db) => db.prepare('SELECT 1 AS one').get()) as object) }, { one: 1 })
     })
 
-    it('refuses to create a missing file when fileMustExist is set', () => {
+    it('fails a read-only open of a missing file without creating it', () => {
         const file = path.join(dir, 'missing.db')
-        assert.throws(() => withDb(file, { readonly: true, fileMustExist: true }, (db) => db))
+        assert.throws(() => withDb(file, { readonly: true }, (db) => db))
+        assert.equal(existsSync(file), false)
+    })
+})
+
+// Below 22.16 node:sqlite is missing (Node 20) or lacks FTS5 and the busy timeout, and the driver's
+// own error says nothing about versions (issue-46 review S-2).
+describe('assertSupportedNodeVersion', () => {
+    it('names the floor and the running version when Node is too old', () => {
+        for (const v of ['20.19.2', '22.15.1']) {
+            assert.throws(() => assertSupportedNodeVersion(v), (e: Error) => /22\.16/.test(e.message) && e.message.includes(v))
+        }
+    })
+
+    it('accepts 22.16 and later', () => {
+        for (const v of ['22.16.0', '22.20.0', '24.23.0']) assert.doesNotThrow(() => assertSupportedNodeVersion(v))
     })
 })

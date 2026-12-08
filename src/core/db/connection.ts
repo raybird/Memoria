@@ -30,9 +30,29 @@ export interface DbConnection {
 // code that imports core directly.
 let sqlite: typeof import('node:sqlite') | undefined
 
+/** The oldest Node whose node:sqlite has everything core uses: FTS5 and the busy timeout (issue-46 §7). */
+export const MIN_NODE_VERSION = '22.16'
+
+/** Whether `version` (as in `process.versions.node`) is MIN_NODE_VERSION or later. */
+export function isSupportedNodeVersion(version: string): boolean {
+    const [major = 0, minor = 0] = version.split('.').map(Number)
+    const [minMajor, minMinor] = MIN_NODE_VERSION.split('.').map(Number)
+    return major > minMajor || (major === minMajor && minor >= minMinor)
+}
+
+/** Throws an error naming the floor when `version` is below it. `npm install` only warns about
+ *  `engines`, and below the floor the driver fails with messages like "Cannot read properties of
+ *  undefined (reading 'DatabaseSync')" that point nowhere near a Node upgrade (issue-46 review S-2). */
+export function assertSupportedNodeVersion(version: string): void {
+    if (isSupportedNodeVersion(version)) return
+    throw new Error(`Memoria needs Node.js >= ${MIN_NODE_VERSION} for its built-in SQLite (node:sqlite with FTS5); `
+        + `this is Node.js ${version}. Upgrade Node.js, for example with nvm or fnm.`)
+}
+
 // Drops the one warning a supported driver prints on every run and that a user can do nothing
 // about; every other warning, ExperimentalWarnings about anything else included, goes through.
 function loadSqlite(): typeof import('node:sqlite') {
+    assertSupportedNodeVersion(process.versions.node)
     const emitWarning = process.emitWarning
     process.emitWarning = function (this: NodeJS.Process, warning: string | Error, ...rest: unknown[]) {
         const opt = rest[0]
@@ -131,30 +151,19 @@ const pool = new Map<string, DbConnection>()
 export const SQLITE_BUSY_TIMEOUT_MS = 5000
 
 export interface WithDbOptions {
+    /** Open read-only. A read-only open of a missing file fails instead of creating it. */
     readonly?: boolean
-    fileMustExist?: boolean
 }
 
 /** Opens a connection with core's busy timeout. Every connection in core is built here, so the
  *  driver is named in this file only (issue-46). Callers that must not share a handle (verify's
  *  integrity check) open their own through this and close it themselves. */
 export function openDb(dbPath: string, opts: WithDbOptions = {}): DbConnection {
-    // node:sqlite has no fileMustExist. A read-only open of a missing file already fails without
-    // creating it; a read-write one would create it, so that case is checked here first.
-    if (opts.fileMustExist && !opts.readonly && dbPath !== ':memory:') {
-        const { existsSync } = process.getBuiltinModule('node:fs')
-        if (!existsSync(dbPath)) throw new Error(`unable to open database file: ${dbPath} does not exist`)
-    }
     sqlite ??= loadSqlite()
     return new Connection(new sqlite.DatabaseSync(dbPath, {
         readOnly: Boolean(opts.readonly),
         timeout: SQLITE_BUSY_TIMEOUT_MS
     }))
-}
-
-/** Whether a pooled connection can still run statements. */
-export function isDbOpen(db: DbConnection): boolean {
-    return db.isOpen
 }
 
 /** `deferred` takes the write lock at the first write; `immediate` takes it at BEGIN, for a
@@ -176,11 +185,21 @@ export function runTransaction<T>(db: DbConnection, fn: () => T, mode: Transacti
     db.exec(mode === 'immediate' ? 'BEGIN IMMEDIATE' : 'BEGIN')
     try {
         const out = fn()
+        // COMMIT would run before the awaited work, which then lands outside the transaction.
+        if (typeof (out as { then?: unknown } | null)?.then === 'function') {
+            throw new TypeError('runTransaction: fn returned a promise; a transaction function must be synchronous')
+        }
         db.exec('COMMIT')
         return out
     } catch (error) {
         // COMMIT itself can fail (a lock it could not get in time); either way nothing is kept.
-        if (db.isTransaction) db.exec('ROLLBACK')
+        // If rolling back fails as well (the connection is gone), the error worth reporting is the
+        // one that caused it, so that one is rethrown.
+        try {
+            if (db.isTransaction) db.exec('ROLLBACK')
+        } catch {
+            // see above
+        }
         throw error
     }
 }
@@ -202,8 +221,8 @@ export function withDb<T>(
 
     const key = poolKey(dbPath, readonly)
     let db = pool.get(key)
-    if (!db || !isDbOpen(db)) {
-        db = openDb(dbPath, { readonly, fileMustExist: opts.fileMustExist })
+    if (!db || !db.isOpen) {
+        db = openDb(dbPath, { readonly })
         pool.set(key, db)
     }
     return fn(db)

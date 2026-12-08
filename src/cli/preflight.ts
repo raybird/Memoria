@@ -1,20 +1,19 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { existsSync } from '../core/index.js'
+import { existsSync, isSupportedNodeVersion, MIN_NODE_VERSION } from '../core/index.js'
 import type { RuntimeLayout } from './runtime.js'
 
 export type PreflightCheck = { id: string; status: 'pass' | 'fail'; detail: string; fix?: string }
 
-/** Whether `version` (as in `process.versions.node`) meets the supported floor: 22.16, the first
- *  release whose node:sqlite has FTS5 and the busy timeout option (issue-46). */
+/** Whether `version` (as in `process.versions.node`) meets the supported floor: core's
+ *  MIN_NODE_VERSION, the first release whose node:sqlite has FTS5 and the busy timeout (issue-46). */
 export function nodeVersionCheck(version: string): PreflightCheck {
-    const [major = 0, minor = 0] = version.split('.').map(Number)
-    const ok = major > 22 || (major === 22 && minor >= 16)
+    const ok = isSupportedNodeVersion(version)
     return {
         id: 'node_version',
         status: ok ? 'pass' : 'fail',
         detail: `v${version}`,
-        fix: ok ? undefined : 'Install Node.js >= 22.16 via nvm/fnm: https://github.com/nvm-sh/nvm'
+        fix: ok ? undefined : `Install Node.js >= ${MIN_NODE_VERSION} via nvm/fnm: https://github.com/nvm-sh/nvm`
     }
 }
 

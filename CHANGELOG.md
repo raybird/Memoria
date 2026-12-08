@@ -10,9 +10,9 @@ All notable changes to this project will be documented in this file.
 - TypeScript unit tests now run with Node's built-in `node:test` through `tsx`: `pnpm run test:unit` runs every `tests/**/*.test.ts`, `pnpm run check` type-checks them, and the CI static job runs them. No new dependency; the existing `scripts/test-*.sh` end-to-end scripts stay as they are. The shipped CLI is unchanged.
 
 ### Compatibility and upgrade
-- **Upgrade Node first.** On Node 20 or earlier, or 22 before 22.16, `npm install` warns about `engines`, `install.sh` refuses, and the CLI cannot open its database. Node 24 prints no SQLite warning at all.
+- **Upgrade Node first.** On Node 20 or earlier, or 22 before 22.16, `npm install` warns about `engines`, `install.sh` refuses, and the CLI stops at its first database access with an error naming the 22.16 floor. Node 24 prints no SQLite warning at all.
 - **Existing data works unchanged.** A `sessions.db` written by an earlier release is read and written as it is, with no migration or rebuild: the file format is SQLite's, not the driver's.
-- **`skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` and `update-mcp-sync-state.mjs` no longer need `better-sqlite3` either.** They load SQLite through `scripts/sqlite.mjs` in the same directory; anything that copies those scripts elsewhere must copy that file too.
+- **`skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` and `update-mcp-sync-state.mjs` no longer need `better-sqlite3` either.** They load SQLite through `scripts/sqlite.mjs` in the same directory, which waits up to 5 seconds for another process's lock as `better-sqlite3` did; anything that copies those scripts elsewhere must copy that file too.
 - **Release artifacts and Docker images carry no native module.** A `node_modules/better-sqlite3` left in an old install directory is no longer used.
 
 ## [1.41.2] - 2026-11-30
