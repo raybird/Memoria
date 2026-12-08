@@ -4,11 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-08
+
 ### Changed
 - **Breaking: Node.js 22.16 or later is required, and SQLite now comes from Node itself.** Memoria runs on Node's built-in `node:sqlite` instead of the `better-sqlite3` native addon, so installing no longer downloads a prebuilt binary or falls back to compiling one, and an install cannot break because the binary does not match the Node it runs on. 22.16 is the first release whose `node:sqlite` has FTS5 full-text search and the busy timeout. `engines.node`, `memoria preflight` and `install.sh` all enforce it; `install.sh` used to check only that `node` existed (issue-46).
 - Loading `node:sqlite` on Node 22 prints `ExperimentalWarning: SQLite is an experimental feature`. The CLI, `memoria serve` and the skill scripts drop that one warning; every other warning still reaches stderr (issue-46).
 - **Semantic recall returns the same rows every time on a store of up to 10,000 vectors.** libSQL's vector index is approximate, and on a small store the same query could return a different subset from one call to the next: with `multilingual-e5-small`, 2 of 12 freshly built 4-row stores sometimes left out a whole note. The helper now searches such stores exactly, which below that size is no slower than the index (about 12 ms at 10,000 rows), and keeps the index for larger ones. `MEMORIA_VECTOR_EXACT_MAX_ROWS` moves the threshold; the helper's output gains `search: "exact" | "index"` (issue-48).
 - **Semantic recall no longer fails while a vector ingest is writing.** A local vector store used a rollback journal, so each of the ingest's row-by-row commits locked readers out; when the disk was slow to sync, a recall could wait past its 1.5-second limit, fail with `SQLITE_BUSY` and fall back to lexical results with no error shown. Ingest now switches a local (`file:`) store to WAL, where writing does not block reading; an existing store switches on its next ingest. Copy `vectors.db` together with its `-wal` and `-shm` files when backing it up during an ingest (issue-48).
+- The skill reference shipped at `skills/memoria-memory-sync/references/REFERENCE.md` is up to date again: tests and CI point to the source repository's `AGENTS.md` by URL instead of an obsolete two-script list, and recall's `vector` mode, the data model and semantic recall are described as they are now. It also states that `MEMORIA_VECTOR_ENABLE=1` in `run-sync-with-enhancement.sh` runs only when `LIBSQL_URL` is set too, after the enhancement step, so setting it alone embeds nothing (issue-47).
 - TypeScript unit tests now run with Node's built-in `node:test` through `tsx`: `pnpm run test:unit` runs every `tests/**/*.test.ts`, `pnpm run check` type-checks them, and the CI static job runs them. No new dependency; the existing `scripts/test-*.sh` end-to-end scripts stay as they are. The shipped CLI is unchanged.
 
 ### Compatibility and upgrade

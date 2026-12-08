@@ -110,6 +110,7 @@
 | v1.41.0 | 摘要寫回回報促升結果，重送已促升的摘要會更新 recall（issue-41、issue-42） | 寫回結果新增 `promotion`（`promoted`／`updated`／`not_eligible`／`already_promoted`／`failed` 加 `promotion_error`），sync 補做所有漏掉的促升並逐筆處理失敗；已在 recall 的摘要重送時改寫摘要文字，decision 依文字比對沿用、新增或標記已取代，tree index、FTS 與向量跟著更新 |
 | v1.41.2 | merge 摘要的 context 只算這次合併帶進的提交（issue-44） | merge 的 `--pending` context（提交、變更檔、diffstat、diff）、新骨架統計與人看的範圍改用 `contextBaseOf`（`<merge>^1..<merge>`），與覆蓋判定共用；存下的 base 仍是 merge-base、`range_fingerprint` 不變；`--range … --type merge` 同樣把 head 當成 merge；已寫入的摘要不自動更正 |
 | v1.41.1 | `top_k` 與 `--verify` 的輸入驗證收緊（issue-43） | HTTP（`POST /v1/recall`、`POST /v1/wiki/file-query`、`GET /v1/brief`）與 CLI 三個 `--top-k` 共用 `isValidTopK`，一律要求 1～100 的整數，其他值回 400 或錯誤並指出範圍；`--verify` 拒絕 Unicode 格式字元（類別 Cf，trim 之前檢查），錯誤訊息指出第一個被拒絕字元的 code point 與位置 |
+| v2.0.0 | 改用 Node 內建 `node:sqlite`，Node 下限 22.16（issue-45～48） | **破壞性**：`better-sqlite3` 換成 `node:sqlite`，`engines`、preflight、`install.sh` 都要求 Node 22.16 以上，既有資料免 migration（issue-46）；`tests/**/*.test.ts` 單元測試（issue-45）；語意召回在 1 萬列以內精確掃描、helper 輸出多 `search` 欄位，ingest 把本機向量庫切成 WAL（issue-48）；技能 REFERENCE.md 更新（issue-47）。helper 的 stdin 與腳本位置沒變，stdout 只多一個欄位 |
 
 > 每一版都是「一個小單元 → 驗證 → commit → tag → release」的節奏,向後相容。
 >
