@@ -9,20 +9,31 @@
 
 這是 [issue-45](../issue-45/README.md) 審查（review-164b275 N-3）發現的既有問題，記在 issue-45 的 TBD-7；不是 issue-45 造成，因為這個檔案會隨套件發佈，使用者決定另開本 issue 處理。
 
+2026-12-08 盤點同檔還有其他過時處（TBD-2，使用者決定一起改）：
+- 第 41 行 recall 的 `mode` 只列 `keyword|tree|hybrid`，沒有 `vector`。
+- `## Data Model Notes` 只列 7 張表，`src/core/db/schema.ts` 實際建立 28 張（另有 `git_*`、`wiki_*`、`memory_utility`、`memory_attributes` 等）。同節說寫入一律 `INSERT OR REPLACE`，但 `sessions` 自 issue-6 起改用 `ON CONFLICT(id) DO UPDATE`。
+- `## Optional MCP/libSQL Integration Pattern` 寫成「使用者要求時才演進」的未來計畫，但語意召回（`skills/memoria-vector`，`recall --mode vector`）早已上線；增強流程也沒提 `MEMORIA_VECTOR_ENABLE`。
+
+這份檔案會進 npm 套件，但套件裡沒有 `AGENTS.md` 與 `scripts/`，所以指向開發文件時要用 GitHub 上的網址，不能用 repo 內的相對路徑（TBD-1）。
+
 不做：
 - 不改部署到各 host 的 `skills/memoria-memory-sync/deployed/` 兩個檔案（setup 部署的是它們，不是本檔）。
 - 不改任何程式、CLI 行為或測試腳本。
+- 不改 `## Complementary Strategy` 裡 MCP bridge 的契約說明（payload、request bundle、`MEMORIA_MCP_*` 環境變數），只補語意召回的那一段。
 
 ## 涉及檔案
-- `skills/memoria-memory-sync/references/REFERENCE.md` - 更新 `## CI Parity Checklist` 與 `## Single-Test Focus` 兩節
+- `skills/memoria-memory-sync/references/REFERENCE.md` - `## CI Parity Checklist` 與 `## Single-Test Focus` 收成指向 GitHub 上 `AGENTS.md` 的說明；修正 recall 模式、`## Data Model Notes`、`## Optional MCP/libSQL Integration Pattern` 與增強流程的過時處
 
 ## 驗收條件
 
-1. **AC-1**：`REFERENCE.md` 不再出現與現況矛盾的測試與 CI 說明：沒有「two explicit test scripts」「No Jest/Vitest/Pytest suite is configured」這類敘述，CI 步驟與根目錄 `AGENTS.md`「CI Parity Checklist」一致（或改為指向它，依 TBD-1） — 檢查方式：`grep -nE "two explicit test scripts|No Jest" skills/memoria-memory-sync/references/REFERENCE.md` 無結果，並人工比對 CI 段落與 `AGENTS.md`、`.github/workflows/ci.yml`
-2. **AC-2**：單測說明寫明兩種測試的分工：新的純函式與模組測試寫成 `tests/**/*.test.ts`（`pnpm run test:unit`），跨程序、打包、安裝與非侵入契約在 `scripts/test-*.sh` — 檢查方式：人工閱讀 `## Single-Test Focus` 一節，對照 `AGENTS.md` 的單測指引
+1. **AC-1**：測試與 CI 不再在本檔維持清單，改為指向原始碼 repo 的 `AGENTS.md`「CI Parity Checklist」，網址是 GitHub 上的絕對網址，安裝後的副本也點得到；不再出現「two explicit test scripts」「No Jest/Vitest/Pytest suite is configured」這類敘述 — 檢查方式：`grep -nE "two explicit test scripts|No Jest|bash scripts/test-" skills/memoria-memory-sync/references/REFERENCE.md` 無結果；`grep -n "github.com/raybird/Memoria/blob/main/AGENTS.md"` 有結果；從打包後的套件內容（`npm pack --dry-run` 的檔案清單）確認本檔在套件內、`AGENTS.md` 不在，所以只能用網址
+2. **AC-2**：同一處用一兩句說明兩種測試的分工：新的純函式與模組測試寫成 `tests/**/*.test.ts`（`pnpm run test:unit`），跨程序、打包、安裝與非侵入契約在 `scripts/test-*.sh` — 檢查方式：人工閱讀該段，對照 `AGENTS.md` 的單測指引
+3. **AC-3**：盤點到的其他過時處都已修正，且每一句都與程式現況相符：recall 模式含 `vector`（需要 `LIBSQL_URL` 與 `skills/memoria-vector`，否則退回字面）；`## Data Model Notes` 不再列舉表名，改指向 `src/core/db/schema.ts` 並寫明 `sessions` 用 `ON CONFLICT(id) DO UPDATE` 的原因（issue-6），其餘沿用 `INSERT OR REPLACE`；`## Optional MCP/libSQL Integration Pattern` 改寫成現況（語意召回已由 `skills/memoria-vector` 提供、fail-open、本機 SQLite 仍是真相來源）；增強流程補 `MEMORIA_VECTOR_ENABLE=1` 會在同步後 embed payload — 檢查方式：`grep -n "keyword|tree|hybrid|vector\|MEMORIA_VECTOR_ENABLE\|schema.ts" ` 各有結果，逐句對照 `src/core/db/schema.ts`、`src/core/db/session.ts`、`skills/memoria-memory-sync/scripts/run-sync-with-enhancement.sh`
 
-- **核准日期**: 待核准
-- **核准來源**: 2026-12-04 使用者對 issue-45 review-164b275 N-3 選「另開 issue 追蹤」，決定開本 issue；驗收條件待核准
+- **核准日期**: 2026-12-08
+- **核准 commit**: 待提交
+- **核准來源**: 2026-12-04 使用者對 issue-45 review-164b275 N-3 選「另開 issue 追蹤」，決定開本 issue
+- **核准來源**: 2026-12-08 使用者選「全部核准並提交到 main（建議）」，核准 AC-1～AC-3
 
 **風險**: Low — 只改一份參考文件，依一般相依順序實作與驗證。
 
@@ -30,21 +41,25 @@
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | CI 與單測清單要在本檔維持一份副本，還是改成一句指向根目錄 `AGENTS.md`（單一真相來源，之後新增腳本不必再改本檔）。建議指向 | 待確認 | AC-1、AC-2 |
-| TBD-2 | 同檔其他過時處要不要一起改，例如第 41 行 recall 的 `mode` 只列 `keyword\|tree\|hybrid`，沒有 `vector`。建議另行盤點，本 issue 只處理測試與 CI 兩節 | 待確認 | 範圍 |
-| TBD-3 | AC-1、AC-2 待核准，等 TBD-1 定案後確認寫法 | 待確認 | AC-1、AC-2 |
+| TBD-1 | CI 與單測清單要在本檔維持一份副本，還是改成指向 `AGENTS.md`（單一真相來源，之後新增腳本不必再改本檔）；本檔隨 npm 套件發佈而套件不含 `AGENTS.md`，相對路徑在安裝後會懸空 | 已解決（2026-12-08 使用者選「指向 GitHub 上的 AGENTS.md（建議）」）：兩節收成一段，以 GitHub 絕對網址指向 `AGENTS.md`「CI Parity Checklist」，另用一兩句說明兩種測試的分工。代價是離線閱讀安裝副本時看不到清單 | AC-1、AC-2 |
+| TBD-2 | 同檔其他過時處要不要一起改（盤點結果見概述） | 已解決（2026-12-08 使用者選「一起改（建議）」）：範圍仍只有這一個檔案，新增 AC-3 | 範圍、AC-3 |
+| TBD-3 | AC-1～AC-3 待核准 | 已解決（2026-12-08 全部核准） | AC-1～AC-3 |
 
 ## 實作與驗證步驟
-1. ⏳ **AC-1、AC-2：更新兩節說明** — 驗證方式：AC-1 的 grep 無結果，人工比對兩節與 `AGENTS.md`；`pnpm run release:docs-check` 通過
+1. ⏳ **AC-1、AC-2：測試與 CI 兩節收成指向 GitHub 上 `AGENTS.md` 的一段** — 產出：`REFERENCE.md`；完成判準：AC-1 的 grep 符合、`npm pack --dry-run` 確認檔案位置、人工比對分工說明與 `AGENTS.md`
+2. ⏳ **AC-3：修正其他過時處** — 產出：`REFERENCE.md`；相依：無；完成判準：AC-3 的 grep 各有結果，每一句改寫都附對照的程式位置，記在本步驟證據
+3. ⏳ **收尾驗證** — 相依：步驟 1、2；完成判準：`pnpm run release:docs-check` 通過；`bash scripts/test-npm-install.sh` 通過（套件內容沒有因此改變）
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-04 | 建立：issue-45 TBD-7 決定另開本 issue；待確認 TBD-1～2 並核准 AC-1、AC-2 |
+| 2026-12-08 | TBD-1、TBD-2 定案：測試與 CI 改指向 GitHub 上的 `AGENTS.md`，範圍擴及同檔其他過時處，新增 AC-3 |
+| 2026-12-08 | AC-1～AC-3 核准，狀態改為開發中 |
 
 ---
 **建立日期**: 2026-12-04  
 **分級**: Small  
 **風險**: Low\
-**狀態**: 待核准
+**狀態**: 開發中
