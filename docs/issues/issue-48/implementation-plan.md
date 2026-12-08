@@ -28,7 +28,7 @@
 
 > SCN-001～SCN-004 已於 2026-12-08 核准（見 [README.md](./README.md#gherkin-核准紀錄)）；TBD-1 在步驟 2 前定案。
 
-1. 📝 **步驟 1：實測門檻與重現（首要驗證）**（支援 SCN-001、SCN-003）
+1. ✅ **步驟 1：實測門檻與重現（首要驗證）**（支援 SCN-001、SCN-003）
    - 相依：無。
    - 產出：本步驟的證據段，含各列數的延遲表、選定門檻與理由；探測腳本放 `docs/issues/issue-48/probe/`。
    - 內容：
@@ -39,7 +39,23 @@
      - 延遲表涵蓋上列 5 種列數，門檻值與「該列數下精確掃描的延遲仍遠低於 helper 4 秒預算」的依據一起記下。
      - 真實模型的重現結果，不論穩不穩定，都照實記下。
      - stub 精確掃描 120 次查詢全部回 4 列。
-2. 📝 **步驟 2：helper 依列數選擇查詢路徑**（SCN-001、SCN-003 責任）
+   - 完成證據（2026-12-08，Node 22.20.0，本機）：
+     - **延遲**：[probe/latency.mjs](./probe/latency.mjs)。384 維隨機單位向量、schema 與 `vector-ingest.mjs` 相同，每種列數 30 次查詢，k = 15：
+
+       | 列數 | 近似索引 平均／p95（毫秒） | 精確掃描 平均／p95（毫秒） | 近似索引前 15 名與精確結果重合率 |
+       | --- | --- | --- | --- |
+       | 1,000 | 9.1／10.6 | 1.4／1.5 | 1.000 |
+       | 5,000 | 10.3／12.1 | 5.9／6.3 | 0.993 |
+       | 10,000 | 10.7／12.7 | 11.9／12.9 | 0.933 |
+       | 20,000 | 11.2／12.0 | 23.1／25.1 | 0.664 |
+       | 50,000 | 10.6／11.6 | 58.5／78.4 | 0.564 |
+
+       近似索引約 10 毫秒、不隨列數變化；精確掃描隨列數線性成長，兩者在約 10,000 列交叉。5 萬列時精確掃描 p95 也只有 78 毫秒，離 helper 的 4 秒預算很遠。隨機向量是近似索引的最壞情況，重合率只作參考；真實 4758 列語料的重合率是 1.000（[README.md](./README.md#現況)）。
+     - **門檻**：`EXACT_SCAN_MAX_ROWS = 10000`。取延遲交叉點：門檻以下精確掃描不比近似索引慢，結果又是確定的；門檻以上近似索引的延遲優勢才開始擴大。門檻設在 10,000 時，精確掃描最慢約 13 毫秒（p95）。
+     - **小庫重現**：[probe/small-store.mjs](./probe/small-store.mjs)，issue-35 的資料形狀，每次建庫查 10 次：
+       - stub：24 次建庫中有 6 次近似索引的列數跳動（例如 `2444244242`、`2224422424`），精確掃描 240 次查詢全部回 4 列。
+       - 真實模型（`multilingual-e5-small`）：12 次建庫中有 2 次跳動（`4224442242`、`4244222222`），精確掃描 120 次查詢全部回 4 列。所以不穩定不只出現在 stub 向量上，真實使用者的小庫也會隨機漏掉整則筆記。
+2. ✅ **步驟 2：helper 依列數選擇查詢路徑**（SCN-001、SCN-003 責任）
    - 相依：步驟 1；TBD-1 定案。
    - 產出：`skills/memoria-vector/vector-recall.mjs`；`scripts/test-vector-recall.sh` 新增小庫穩定案例與大庫走近似索引的案例。
    - 完成判準：
@@ -47,14 +63,25 @@
      - 綠燈：改動後同一案例 12 次建庫全部回 4 列。
      - 大庫案例證明超過門檻時走近似索引，觀察方式依 TBD-1。
      - 索引查詢拋錯時退回精確掃描的既有案例仍通過。
-3. 📝 **步驟 3：test-vector-recall 拿掉重建重試**（SCN-002 責任）
+   - 完成證據（2026-12-08）：
+     - 實作：`vector-recall.mjs` 先取 `memoria_vectors` 的列數，不超過 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（預設 10000，不是非負整數時用預設值）就精確掃描，超過才查 `vector_top_k`，拋錯時退回精確掃描；stdout 多 `search`。原本沒有「索引拋錯就退回」的測試，這次在 SCN-003 段落補上（DROP INDEX 後門檻設 0，回 `search: "exact"` 與 4 列）。
+     - 測試：`test-vector-recall.sh` 新增 `issue-48 SCN-001` 與 `issue-48 SCN-003` 兩段，約 15 秒。SCN-003 以門檻 3／4／`abc`／`-1` 驗證超過門檻走 `index`、等於門檻與無效值走 `exact`，並斷言命中是庫內的列、依距離排序。
+     - 紅燈：改動前的 helper 會先因缺 `search` 欄位失敗，看不出不穩定，所以另把 `search` 斷言拿掉再跑：3 輪都在第 4 或第 5 次建庫失敗，`hits differ from the first query: [session:note-x2 decision:noteev-x2] vs [session:note-x2 session:note-x1 decision:noteev-x2 decision:noteev-x1]`（整則 note-x1 不見）。
+     - 綠燈：改動後兩段連跑 3 輪都通過。
+     - mutation：把 `stored > exactScanMaxRows` 改成 `>=`，SCN-003 報 `MEMORIA_VECTOR_EXACT_MAX_ROWS=4: search should be exact, got index`。
+3. ✅ **步驟 3：test-vector-recall 拿掉重建重試**（SCN-002 責任）
    - 相依：步驟 2。
    - 產出：`scripts/test-vector-recall.sh` 的 `build_full_index35` 改成建一次並斷言列數。
    - 完成判準：
      - issue-35 SCN-001、SCN-002、SCN-006 與補位案例都不靠重建通過。
      - 本機連續跑 `bash scripts/test-vector-recall.sh` 20 次，0 次失敗。
      - 在步驟 2 改動前的 helper 上，同一支腳本重現 (a) 或 (b) 型失敗，作為對照組。
-4. 📝 **步驟 4：大量 ingest 段落的失敗診斷與根因**（SCN-004 責任）
+   - 完成證據（2026-12-08）：
+     - `build_full_index35` 改成建一次，前提不符就失敗，不再重試。
+     - 對照組：helper 換回改動前的版本，腳本去掉 issue-48 的兩段（它們會先因缺 `search` 失敗），第 1 輪就重現 (a) 型：前提檢查時 helper 回 4 列，接著 CLI 查詢得到 `SCN-002 兩則筆記（4 列語意命中）時 vector_hits 應為 2，實際 1`。這正是舊做法「前提通過、後續仍失敗」的情況。
+     - 綠燈：本機連跑完整的 `bash scripts/test-vector-recall.sh` 20 次，20 次通過，每次約 40 秒。
+     - 其他用 stub 向量的腳本：`test-setup-onboarding`、`test-bootstrap`、`test-repo-promotion` 通過；`pnpm run check`、`pnpm run release:docs-check`、`bash -n install.sh` 通過。
+4. ⏳ **步驟 4：大量 ingest 段落的失敗診斷與根因**（SCN-004 責任）
    - 相依：無（可與步驟 2、3 並行；最終證據在步驟 2 之後取得）。
    - 產出：`scripts/test-vector-recall.sh` 大量 ingest 段落收集失敗呼叫的結束碼與 stderr；根因結論。
    - 完成判準：
@@ -62,13 +89,20 @@
      - 根因二擇一：
        - 找到根因：寫出 CI 失敗樣本的 stderr 與根因，修正後補回歸。
        - 沒找到：issue 分支的 CI 讓 http-mcp job 至少跑 10 次，記下各次結果；仍未重現時，把現象與診斷方式記入 README 待確認事項與 CHANGELOG 的已知限制。
-5. 📝 **步驟 5：常青文件**（支援全部）
+   - 進度（2026-12-08）：
+     - 診斷輸出：每次失敗記下結束碼、stderr 與 stdout，失敗時印出前 60 行；成功時印出各查詢路徑的次數。
+     - 紅燈／綠燈：把 helper 的 busy timeout 暫時改成 0 讓它在 ingest 期間失敗。改動前的腳本只印 `✗ 31 of 116 recalls failed during a large ingest`；改動後列出 `recall 4: exit 1` 與 stderr 的 `LibsqlError: SQLITE_BUSY: database is locked`。還原後通過。
+     - 查詢路徑：ingest 期間庫的列數在 3～1503 之間，都在門檻內，所以全程走精確掃描（`search: exact=112`）。
+     - 本機：上述 20 次完整連跑中，這段累計約 2,280 次 recall，0 次失敗，沒有重現 (c)。
+     - 待做：在 issue 分支的 CI 讓 http-mcp job 跑至少 10 次。
+5. ⏳ **步驟 5：常青文件**（支援全部）
    - 相依：步驟 2～4。
    - 產出：`skills/memoria-vector/README.md`、`docs/agents/architecture.md`、`CHANGELOG.md` `[Unreleased]`；`AGENTS.md` 有變才改。
    - 完成判準：
      - 文件寫明查詢路徑、門檻值與實測依據。
      - `pnpm run release:docs-check` 通過。
      - CI 全綠，http-mcp 不需重跑。
+   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。待 CI 結果。
 
 ## 測試策略
 

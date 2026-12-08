@@ -61,7 +61,7 @@ CI installs with `--omit=dev` and runs the deterministic `stub` provider instead
 | `deps.mjs` | Where the dependencies load from: a sibling `node_modules`, else the user cache `setup --vector` fills (keyed by `package-lock.json`); `node deps.mjs` prints the resolution |
 | `embed.mjs` | Provider abstraction: `local` (default, `Xenova/multilingual-e5-small` q8) or `stub` (deterministic, tests) |
 | `vector-ingest.mjs <bridge-payload.json>` | Embed a MCP-bridge payload's new or changed entities → upsert `memoria_vectors` in libSQL, committing row by row (offline path). An entity whose kind and text match its stored row is not re-embedded, and an ingest with nothing new loads no model and writes nothing. Prints `{ok, embedded, unchanged, skipped}`: rows written this run, rows already current, and entities of a type that is never embedded (issue-31) |
-| `vector-recall.mjs` | stdin `{query, topK}` → embed query → `vector_top_k` → stdout `{hits:[{name,kind,distance}]}` |
+| `vector-recall.mjs` | stdin `{query, topK}` → embed query → exact scan, or `vector_top_k` above the threshold → stdout `{hits:[{name,kind,distance}], search:"exact"\|"index"}` |
 
 ## Env
 
@@ -72,6 +72,7 @@ CI installs with `--omit=dev` and runs the deterministic `stub` provider instead
 - `MEMORIA_VECTOR_ENABLE=1` — lets `run-sync-with-enhancement.sh` embed each sync's payload
 - `MEMORIA_VECTOR_TIMEOUT_MS` — recall-side helper timeout (default 4000; spawn-per-query measured ~1s warm-cache)
 - `MEMORIA_VECTOR_RECALL_CMD` — override the recall helper script path (tests)
+- `MEMORIA_VECTOR_EXACT_MAX_ROWS` — stores with at most this many vectors are searched exactly (default 10000; tuning and tests; a value that is not a non-negative integer falls back to the default). libSQL's vector index is approximate: on a small store the same query can return a different subset each time, and whole notes went missing from 4-row stores with both the stub and the real model. Below about 10000 rows the exact scan is no slower than the index (384 dims: 1.4 ms at 1k rows and 11.9 ms at 10k, against the index's steady ~10 ms); larger stores use the index and fall back to the exact scan when it is missing (issue-48)
 
 ## Model choice (2026-07-07 spike)
 

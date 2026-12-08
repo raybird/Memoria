@@ -27,7 +27,7 @@ set -euo pipefail
 # only bites locally — same failure mode as the inherited MEMORIA_HOME fixed in v1.22.0.
 # MEMORIA_VECTOR_E2E_REAL is deliberately NOT unset: it is the opt-in switch for the live-model
 # assertion below, and the caller sets it on purpose.
-unset LIBSQL_URL MEMORIA_EMBED_PROVIDER MEMORIA_VECTOR_RECALL_CMD MEMORIA_VECTOR_TIMEOUT_MS
+unset LIBSQL_URL MEMORIA_EMBED_PROVIDER MEMORIA_VECTOR_RECALL_CMD MEMORIA_VECTOR_TIMEOUT_MS MEMORIA_VECTOR_EXACT_MAX_ROWS
 unset MEMORIA_HOME MEMORIA_DB_PATH MEMORIA_SESSIONS_PATH MEMORIA_CONFIG_PATH
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -143,6 +143,64 @@ if(rows.get('session:$SID_A').u!==before.get('session:$SID_A').u) throw new Erro
 " "$(stamps31)" "$BEFORE31"
 echo "  same payload -> embedded=0 unchanged=3; one changed + one new -> embedded=2 unchanged=2"
 
+# issue-48: libSQL's vector index is approximate, and on a small store the same query against the
+# same file can return a different subset each time (issue-35's 4-row shape: 6 of 24 builds flipped
+# between 2 and 4 rows with the stub provider, 2 of 12 with the real e5 model). A store at or below
+# EXACT_SCAN_MAX_ROWS is therefore searched exactly; the helper's `search` field says which path ran.
+echo "[vector] issue-48 SCN-001 小向量庫每次查詢都回傳全部相符的列"
+VEC48="$TMP_DIR/vectors-48.db"
+cat > "$TMP_DIR/payload-48.json" <<'JSON'
+{"entities":[
+{"id":"session:note-x1","type":"session","name":"note 1","text":"okapi grassland census 1"},
+{"id":"decision:noteev-x1","type":"decision","name":"note 1","text":"okapi grassland census record 1"},
+{"id":"session:note-x2","type":"session","name":"note 2","text":"okapi grassland census 2"},
+{"id":"decision:noteev-x2","type":"decision","name":"note 2","text":"okapi grassland census record 2"}]}
+JSON
+helper48() { # $1 = extra env assignment (or ""), stdout = the helper's JSON
+    echo '{"query":"okapi grassland census","topK":15}' \
+        | env $1 LIBSQL_URL="file:$VEC48" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-recall.mjs"
+}
+FIRST48=""
+for b in $(seq 1 12); do
+    rm -f "$VEC48"*
+    LIBSQL_URL="file:$VEC48" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$TMP_DIR/payload-48.json" >/dev/null
+    for _ in $(seq 1 10); do
+        R48=$(helper48 "")
+        NAMES48=$(node -e "process.stdout.write(JSON.parse(process.argv[1]).hits.map(h=>h.name).join(' '))" "$R48")
+        [ -n "$FIRST48" ] || FIRST48="$NAMES48"
+        [ "$NAMES48" = "$FIRST48" ] || { echo "  ✗ build $b: hits differ from the first query: [$NAMES48] vs [$FIRST48]"; exit 1; }
+        node -e "const d=JSON.parse(process.argv[1]); if(d.search!=='exact') throw new Error('a 4-row store must be searched exactly, got search='+d.search)" "$R48"
+    done
+done
+[ "$(wc -w <<< "$FIRST48")" -eq 4 ] || { echo "  ✗ expected all 4 rows, got [$FIRST48]"; exit 1; }
+echo "  12 builds x 10 queries: the same 4 rows in the same order, search=exact"
+
+echo "[vector] issue-48 SCN-003 超過門檻走近似索引，索引不能用時退回精確掃描"
+# The threshold is overridden so a 4-row store counts as large; building a store past the default
+# 10000 rows takes the stub provider over a minute.
+for case48 in "MEMORIA_VECTOR_EXACT_MAX_ROWS=3 index" "MEMORIA_VECTOR_EXACT_MAX_ROWS=4 exact" \
+              "MEMORIA_VECTOR_EXACT_MAX_ROWS=abc exact" "MEMORIA_VECTOR_EXACT_MAX_ROWS=-1 exact"; do
+    set -- $case48
+    R48=$(helper48 "$1")
+    node -e "
+const d=JSON.parse(process.argv[1]); const want=process.argv[2]; const all=new Set(process.argv[3].split(' '));
+if(d.search!==want) throw new Error('$1: search should be '+want+', got '+d.search);
+if(d.hits.length===0||d.hits.some(h=>!all.has(h.name))) throw new Error('$1: hits must be a non-empty subset of the store: '+process.argv[1]);
+if(d.hits.some((h,i)=>i>0&&h.distance<d.hits[i-1].distance)) throw new Error('$1: hits must be ordered by distance');
+if(want==='exact'&&d.hits.length!==4) throw new Error('$1: an exact search returns all 4 rows');
+" "$R48" "$2" "$FIRST48"
+done
+(cd "$HELPER_DIR" && LIBSQL_URL="file:$VEC48" node --input-type=module -e "
+const { importDep } = await import('./deps.mjs')
+const { createClient } = await importDep('@libsql/client')
+const db = createClient({ url: process.env.LIBSQL_URL })
+await db.execute('DROP INDEX memoria_vectors_idx')
+db.close()
+")
+R48=$(helper48 "MEMORIA_VECTOR_EXACT_MAX_ROWS=0")
+node -e "const d=JSON.parse(process.argv[1]); if(d.search!=='exact'||d.hits.length!==4) throw new Error('without the index a large store must fall back to an exact search: '+process.argv[1])" "$R48"
+echo "  above the threshold search=index; at it, or with an invalid override, exact; no index -> exact"
+
 # Ingest commits row by row, and another session's ingest or recall reaches the same file meanwhile.
 # Both helpers must wait for the lock: the lock is taken before each one starts, so without a busy
 # timeout they fail with SQLITE_BUSY every time rather than only when a real race lines up.
@@ -204,20 +262,30 @@ require("fs").writeFileSync(process.argv[1], JSON.stringify({ entities: e }))
 ' "$TMP_DIR/payload-big.json" 1500
 LIBSQL_URL="file:$VECBIG" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$TMP_DIR/payload-big.json" >"$TMP_DIR/ingest-big.out" 2>&1 &
 BIG_PID=$!
+# issue-48: CI saw "2 of 274 recalls failed" here with no way to tell why, so each failed call keeps
+# its exit code, stderr and stdout, and the search path of the ones that answered is counted.
 BIG_OK=0; BIG_FAIL=0
+: > "$TMP_DIR/big-fail.log"; : > "$TMP_DIR/big-search.log"
 while kill -0 "$BIG_PID" 2>/dev/null; do
-    if echo '{"query":"bulk entity topic","topK":3}' | LIBSQL_URL="file:$VECBIG" MEMORIA_EMBED_PROVIDER=stub \
-        node "$HELPER_DIR/vector-recall.mjs" 2>/dev/null | grep -q '"hits"'; then
+    if BIG_OUT=$(echo '{"query":"bulk entity topic","topK":3}' | LIBSQL_URL="file:$VECBIG" MEMORIA_EMBED_PROVIDER=stub \
+        node "$HELPER_DIR/vector-recall.mjs" 2>"$TMP_DIR/big-err.txt"); then BIG_RC=0; else BIG_RC=$?; fi
+    if [ "$BIG_RC" -eq 0 ] && grep -q '"hits"' <<< "$BIG_OUT"; then
         BIG_OK=$((BIG_OK + 1))
+        grep -o '"search":"[a-z]*"' <<< "$BIG_OUT" >> "$TMP_DIR/big-search.log" || true
     else
         BIG_FAIL=$((BIG_FAIL + 1))
+        { echo "recall $((BIG_OK + BIG_FAIL)): exit $BIG_RC"; sed 's/^/  stderr: /' "$TMP_DIR/big-err.txt"; echo "  stdout: $BIG_OUT"; } >> "$TMP_DIR/big-fail.log"
     fi
 done
 wait "$BIG_PID" || { echo "  ✗ large ingest failed: $(cat "$TMP_DIR/ingest-big.out")"; exit 1; }
 node -e "const d=JSON.parse(process.argv[1]); if(!d.ok||d.embedded!==1500) throw new Error('large ingest counts wrong: '+process.argv[1])" "$(cat "$TMP_DIR/ingest-big.out")"
 [ $((BIG_OK + BIG_FAIL)) -ge 2 ] || { echo "  ✗ the ingest ended before recall could overlap it ($BIG_OK ok, $BIG_FAIL failed); the case tested nothing"; exit 1; }
-[ "$BIG_FAIL" -eq 0 ] || { echo "  ✗ $BIG_FAIL of $((BIG_OK + BIG_FAIL)) recalls failed during a large ingest"; exit 1; }
-echo "  $BIG_OK recalls during a 1500-row ingest, none failed"
+[ "$BIG_FAIL" -eq 0 ] || {
+    echo "  ✗ $BIG_FAIL of $((BIG_OK + BIG_FAIL)) recalls failed during a large ingest:"
+    head -n 60 "$TMP_DIR/big-fail.log" | sed 's/^/    /'
+    exit 1
+}
+echo "  $BIG_OK recalls during a 1500-row ingest, none failed (search: $(sed 's/.*:"\([a-z]*\)"/\1/' "$TMP_DIR/big-search.log" | sort | uniq -c | awk '{print $2"="$1}' | paste -sd' ' -))"
 
 echo "[vector] mode:'vector' fuses semantic + lexical; authoritative fields from local SQLite"
 RES=$(curl -sf -X POST "$URL/v1/recall" -H 'Content-Type: application/json' -d '{"query":"quantum flux capacitor","mode":"vector"}')
@@ -789,20 +857,17 @@ for i in 1 2; do
 done
 cli35v remember "沒有向量的一則筆記" --project vec35bare --rationale "只用來讓 project 存在" >/dev/null
 echo "{\"entities\":[${ENTITIES35%,}]}" > "$TMP_DIR/payload-35.json"
-# libSQL's vector index is approximate: on a 4-row store about 1 build in 12 misses one note's
-# rows entirely (measured 2/25). A premise "the helper returns all N rows" is therefore checked
-# with the k recall itself sends (top_k 5 × overfetch 3 = 15), and the index rebuilt until it
-# holds rather than letting the premise fail at random. $1 = store, $2 = payload, $3 = query, $4 = rows.
+# A store this small is searched exactly (issue-48), so one build returns every row; the premise
+# "the helper returns all N rows" is still checked with the k recall itself sends (top_k 5 ×
+# overfetch 3 = 15). Before issue-48 the approximate index missed a whole note in about 1 build in
+# 4, and this helper rebuilt the store until it held. $1 = store, $2 = payload, $3 = query, $4 = rows.
 build_full_index35() {
-    local rows=""
-    for _ in 1 2 3 4 5; do
-        rm -f "$1"*
-        LIBSQL_URL="file:$1" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$2" >/dev/null
-        rows=$(echo "{\"query\":\"$3\",\"topK\":15}" | LIBSQL_URL="file:$1" MEMORIA_EMBED_PROVIDER=stub \
-            node "$HELPER_DIR/vector-recall.mjs" | node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync(0,'utf8')).hits.length))")
-        [ "$rows" = "$4" ] && return 0
-    done
-    echo "  ✗ 前提：helper 應回 $4 列語意命中，5 次重建都是 $rows"; exit 1
+    rm -f "$1"*
+    LIBSQL_URL="file:$1" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$2" >/dev/null
+    local rows
+    rows=$(echo "{\"query\":\"$3\",\"topK\":15}" | LIBSQL_URL="file:$1" MEMORIA_EMBED_PROVIDER=stub \
+        node "$HELPER_DIR/vector-recall.mjs" | node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync(0,'utf8')).hits.length))")
+    [ "$rows" = "$4" ] || { echo "  ✗ 前提：helper 應回 $4 列語意命中，實際 $rows"; exit 1; }
 }
 build_full_index35 "$VEC35V" "$TMP_DIR/payload-35.json" "okapi grassland census" 4
 

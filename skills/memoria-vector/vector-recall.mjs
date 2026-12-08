@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Semantic recall query helper: embed the query, run libSQL vector_top_k, print ranked names.
+// Semantic recall query helper: embed the query, find the nearest stored vectors, print ranked names.
 //
 // stdin:  {"query": "...", "topK": 15}
-// stdout: {"hits": [{"name": "session:abc", "kind": "session", "distance": 0.12}, ...]}
-// Env:    LIBSQL_URL (required), LIBSQL_AUTH_TOKEN, MEMORIA_EMBED_PROVIDER
+// stdout: {"hits": [{"name": "session:abc", "kind": "session", "distance": 0.12}, ...],
+//          "search": "exact" | "index"}
+// Env:    LIBSQL_URL (required), LIBSQL_AUTH_TOKEN, MEMORIA_EMBED_PROVIDER,
+//         MEMORIA_VECTOR_EXACT_MAX_ROWS (default 10000; tuning and tests)
 //
 // Order matters, distances are cosine (lower = closer). The caller (src/core/recall-vector.ts)
 // treats any non-zero exit / malformed output as a fail-open condition, so errors here just exit 1
@@ -18,6 +20,19 @@ const { createClient } = await importDep('@libsql/client')
 // lexical floor with no error shown. Kept well inside the caller's 4s budget for the whole helper,
 // which the model's cold load also spends. Remote clients ignore it.
 const BUSY_TIMEOUT_MS = 1_500
+
+// issue-48: libSQL's vector index (DiskANN) is approximate, and on a small store the same query
+// against the same file can return a different subset each time — whole notes went missing from
+// 4-row stores with both the stub and the real e5 model. An exact scan is deterministic and, below
+// about 10000 rows, no slower than the index (384 dims: 1.4 ms at 1k, 11.9 ms at 10k against the
+// index's steady ~10 ms; docs/issues/issue-48/implementation-plan.md step 1). Larger stores use the
+// index, where its latency lead starts to grow.
+const DEFAULT_EXACT_SCAN_MAX_ROWS = 10_000
+const exactScanMaxRows = (() => {
+  const raw = process.env.MEMORIA_VECTOR_EXACT_MAX_ROWS?.trim()
+  const n = Number(raw)
+  return raw && Number.isInteger(n) && n >= 0 ? n : DEFAULT_EXACT_SCAN_MAX_ROWS
+})()
 
 const raw = await new Promise((resolve) => {
   let buf = ''
@@ -45,19 +60,25 @@ try {
     console.log(JSON.stringify({ hits: [] }))
     process.exit(0)
   }
+  const stored = Number((await db.execute('SELECT COUNT(*) AS n FROM memoria_vectors')).rows[0].n)
   let rows
-  try {
-    // ANN path via the DiskANN index.
-    const r = await db.execute({
-      sql: `SELECT mv.name, mv.kind, vector_distance_cos(mv.v, vector32(?)) AS distance
-            FROM vector_top_k('memoria_vectors_idx', vector32(?), ?) AS tk
-            JOIN memoria_vectors mv ON mv.rowid = tk.id
-            ORDER BY distance`,
-      args: [JSON.stringify(qvec), JSON.stringify(qvec), topK]
-    })
-    rows = r.rows
-  } catch {
-    // Index missing/stale → exact scan (corpora are small; correctness over speed).
+  let search = 'exact'
+  if (stored > exactScanMaxRows) {
+    try {
+      const r = await db.execute({
+        sql: `SELECT mv.name, mv.kind, vector_distance_cos(mv.v, vector32(?)) AS distance
+              FROM vector_top_k('memoria_vectors_idx', vector32(?), ?) AS tk
+              JOIN memoria_vectors mv ON mv.rowid = tk.id
+              ORDER BY distance`,
+        args: [JSON.stringify(qvec), JSON.stringify(qvec), topK]
+      })
+      rows = r.rows
+      search = 'index'
+    } catch {
+      // Index missing or stale: fall through to the exact scan (correctness over speed).
+    }
+  }
+  if (!rows) {
     const r = await db.execute({
       sql: `SELECT name, kind, vector_distance_cos(v, vector32(?)) AS distance
             FROM memoria_vectors ORDER BY distance LIMIT ?`,
@@ -66,7 +87,8 @@ try {
     rows = r.rows
   }
   console.log(JSON.stringify({
-    hits: rows.map((r) => ({ name: String(r.name), kind: String(r.kind ?? ''), distance: Number(r.distance) }))
+    hits: rows.map((r) => ({ name: String(r.name), kind: String(r.kind ?? ''), distance: Number(r.distance) })),
+    search
   }))
 } finally {
   db.close()
