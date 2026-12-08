@@ -240,23 +240,7 @@ wait "$HOLD_PID"
 node -e "const d=JSON.parse(process.argv[1]); if(!d.ok||d.embedded!==1||d.unchanged!==2) throw new Error('ingest counts wrong: '+process.argv[1])" "$INGEST_LOCKED"
 echo "  ingest finished after the lock was released"
 
-# Since issue-48 the store is in WAL and a commit no longer blocks this recall; the case stays as the
-# rollback-journal guard for the busy timeout, and SCN-005 below holds the lock past that timeout.
-echo "[vector] recall answers while a commit holds the exclusive lock"
-hold_vector_lock "BEGIN EXCLUSIVE" 700
-if ! RECALL_LOCKED=$(echo '{"query":"quantum flux capacitor","topK":3}' | LIBSQL_URL="file:$VECDB" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-recall.mjs" 2>&1); then
-    echo "  ✗ recall failed behind a commit's lock: $RECALL_LOCKED"; exit 1
-fi
-wait "$HOLD_PID"
-node -e "const d=JSON.parse(process.argv[1]); if(!d.hits||d.hits.length===0) throw new Error('no hits: '+process.argv[1])" "$RECALL_LOCKED"
-echo "  recall answered while the lock was held or after it was released"
-
-# issue-48 SCN-005: a local store with a rollback journal locks readers out for every commit, and
-# when fsync is slow a row-by-row ingest keeps the lock for most of the time: CI saw a recall give up
-# with SQLITE_BUSY after its 1.5s wait, and under fsync load 466 of 1041 recalls failed (0 of 9872 in
-# WAL). Ingest therefore switches a file: store to WAL, where a write transaction does not block
-# readers at all — this hold outlasts the recall's whole busy timeout.
-echo "[vector] issue-48 SCN-005 ingest 把本機向量庫切成 WAL，寫入交易進行中 recall 照常回應"
+# $1 = store, $2 = journal mode to set (optional); prints the store's journal mode.
 journal_mode48() {
     (cd "$HELPER_DIR" && LIBSQL_URL="file:$1" node --input-type=module -e "
 const { importDep } = await import('./deps.mjs')
@@ -267,6 +251,31 @@ process.stdout.write(String((await db.execute('PRAGMA journal_mode')).rows[0].jo
 db.close()
 " "${2:-}")
 }
+
+# Ingest leaves a local store in WAL (issue-48), where a commit never blocks this recall, so the store
+# is put back in rollback-journal mode first: a remote store, or a local one no ingest has switched
+# yet, still depends on the recall's busy timeout, and only this case guards it.
+echo "[vector] recall waits out the exclusive lock of a commit"
+[ "$(journal_mode48 "$VECDB" delete)" = "delete" ] || { echo "  ✗ could not put the store in rollback-journal mode"; exit 1; }
+hold_vector_lock "BEGIN EXCLUSIVE" 700
+if ! RECALL_LOCKED=$(echo '{"query":"quantum flux capacitor","topK":3}' | LIBSQL_URL="file:$VECDB" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-recall.mjs" 2>&1); then
+    echo "  ✗ recall failed behind a commit's lock: $RECALL_LOCKED"; exit 1
+fi
+wait "$HOLD_PID"
+node -e "const d=JSON.parse(process.argv[1]); if(!d.hits||d.hits.length===0) throw new Error('no hits: '+process.argv[1])" "$RECALL_LOCKED"
+echo "  recall answered after the lock was released"
+
+# issue-48 SCN-005: a local store with a rollback journal locks readers out for every commit, and
+# when fsync is slow a row-by-row ingest keeps the lock for most of the time: CI saw a recall give up
+# with SQLITE_BUSY after its 1.5s wait, and under fsync load 466 of 1041 recalls failed (0 of 9872 in
+# WAL). Ingest therefore switches a file: store to WAL, where a write transaction does not block
+# readers at all — this hold outlasts the recall's whole busy timeout.
+echo "[vector] issue-48 SCN-005 ingest 把本機向量庫切成 WAL，寫入交易進行中 recall 照常回應"
+# The store starts in rollback-journal mode, as an older release left it; an ingest with nothing new
+# to embed must still switch it.
+[ "$(journal_mode48 "$VECDB" delete)" = "delete" ] || { echo "  ✗ could not put the store in rollback-journal mode"; exit 1; }
+INGEST_WAL=$(LIBSQL_URL="file:$VECDB" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$TMP_DIR/payload.json")
+node -e "const d=JSON.parse(process.argv[1]); if(!d.ok||d.embedded!==0) throw new Error('premise: this ingest should have nothing new to embed: '+process.argv[1])" "$INGEST_WAL"
 [ "$(journal_mode48 "$VECDB")" = "wal" ] || { echo "  ✗ ingest should leave a file: store in WAL, got $(journal_mode48 "$VECDB")"; exit 1; }
 hold_vector_lock "BEGIN EXCLUSIVE" 3000
 T48=$(date +%s%3N)
@@ -277,12 +286,7 @@ T48=$(( $(date +%s%3N) - T48 ))
 kill -0 "$HOLD_PID" 2>/dev/null || { echo "  ✗ the write transaction ended before the recall answered (${T48} ms); the case tested nothing"; exit 1; }
 wait "$HOLD_PID"
 node -e "const d=JSON.parse(process.argv[1]); if(!d.hits||d.hits.length===0) throw new Error('no hits: '+process.argv[1])" "$RECALL_WAL"
-# A store an older release wrote in rollback-journal mode switches on its next ingest, even one with
-# nothing new to embed.
-[ "$(journal_mode48 "$VECDB" delete)" = "delete" ] || { echo "  ✗ could not put the store back in rollback-journal mode"; exit 1; }
-LIBSQL_URL="file:$VECDB" MEMORIA_EMBED_PROVIDER=stub node "$HELPER_DIR/vector-ingest.mjs" "$TMP_DIR/payload.json" >/dev/null
-[ "$(journal_mode48 "$VECDB")" = "wal" ] || { echo "  ✗ an ingest with nothing new should still switch an existing store to WAL"; exit 1; }
-echo "  journal_mode=wal; recall answered in ${T48} ms during a 3 s write transaction; an old store switches on its next ingest"
+echo "  a rollback-journal store switches to WAL on an ingest with nothing new; recall answered in ${T48} ms during a 3 s write transaction"
 
 # issue-31 review M-1: wrapping a large ingest in one write transaction kept readers out for its whole
 # length, so semantic recall during it ran past its 1.5s busy timeout and fell back to lexical

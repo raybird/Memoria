@@ -113,6 +113,10 @@
      - 綠燈：recall 在 3 秒交易期間 76 毫秒回應。在同樣的 IO 壓力下，用真正的大量 ingest 段落跑 5 輪，1204 次呼叫 0 失敗（同條件下原本 1041 次失敗 466 次）。
      - 原本的 `recall waits out the exclusive lock of a commit` 在 WAL 下不必等待，說明改成「commit 持有鎖時 recall 照常回應」；斷言不變。
      - 回歸：本機連跑完整的 `bash scripts/test-vector-recall.sh` 10 次，10 次通過；`test-setup-onboarding`（setup 建空庫，之後再 ingest）、`test-bootstrap`、`test-repo-promotion`、`test-npm-install` 通過。
+   - review-e5ac894 修正（2026-12-08，TBD-3）：
+     - S-1：`recall waits out the exclusive lock of a commit` 原本在已是 WAL 的庫上跑，守不住 helper 的 busy timeout。現在先以 `journal_mode48` 把庫切回 `delete` 再持有鎖。mutation：把 helper 的 busy timeout 改成 0，這段報 `recall failed behind a commit's lock`；還原後通過。
+     - SCN-005 段落改成自己先把庫切回 `delete`，再跑一次 ingest 並斷言 `embedded=0`、之後模式為 `wal`，不依賴前一段留下的狀態。
+     - 完整腳本通過，SCN-005 在 3 秒寫入交易期間 71 毫秒回應。
      - CI（草稿 PR #3，run 48029401630，head 8ebf411）：http-mcp job 跑 10 次，10 次通過。大量 ingest 段落每次 143～376 次 recall，共 1,945 次，0 失敗；修正前的 head 8d01b0b 跑 10 次有 1 次失敗。第 1 次的其他 9 個 job 全綠。
 5. ✅ **步驟 5：常青文件**（支援全部）
    - 相依：步驟 2～4。
@@ -121,7 +125,7 @@
      - 文件寫明查詢路徑、門檻值與實測依據。
      - `pnpm run release:docs-check` 通過。
      - CI 全綠，http-mcp 不需重跑。
-   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 的 ingest 列補 WAL 與備份方式（SCN-005）；同檔補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。`pnpm run release:docs-check` 通過。CI run 48029401630 全綠，第 1 次 http-mcp 就通過，沒有重跑；之後的 9 次是步驟 4 刻意的重複執行。
+   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 的 ingest 列補 WAL 與備份方式（SCN-005）；同檔補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。review-e5ac894 修正（TBD-3）：`docs/OPERATIONS.md` 的 ingest 段落改成 WAL 的說明並補備份方式（S-2）；helper README 寫明沒有可嵌入的 entity 時不切換（N-2）、遠端也套用門檻與其代價（N-3）；`vector-recall.mjs`、`vector-ingest.mjs` 的註解更新（N-1）；README 風險欄與本計畫測試策略表補 SCN-005（N-4）。`pnpm run release:docs-check` 通過。CI run 48029401630 全綠，第 1 次 http-mcp 就通過，沒有重跑；之後的 9 次是步驟 4 刻意的重複執行。
 
 ## 測試策略
 
@@ -131,5 +135,6 @@
 | SCN-002 | `scripts/test-vector-recall.sh` 既有 issue-35 案例拿掉重建；本機 20 次連跑與 CI 結果 |
 | SCN-003 | `scripts/test-vector-recall.sh` 大庫案例，觀察方式依 TBD-1；既有退回路徑案例照跑 |
 | SCN-004 | `scripts/test-vector-recall.sh` 大量 ingest 段落；以故意失敗的 helper 取得紅燈 |
+| SCN-005 | `scripts/test-vector-recall.sh` issue-48 SCN-005 段落：rollback 庫經一次沒有新列的 ingest 轉為 WAL，3 秒寫入交易期間 recall 照常回應；IO 壓力下以大量 ingest 段落比較修正前後；CI http-mcp 重複 10 次 |
 
 全部步驟完成後跑 CI Parity 的 static 與 http-mcp 組；helper 不在 core，`dist/cli.mjs` 不受影響，但 `pnpm run check` 與 `pnpm run build` 照跑。

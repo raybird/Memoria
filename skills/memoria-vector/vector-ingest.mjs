@@ -89,8 +89,8 @@ try {
     // One commit per row, never one transaction around them all. Before issue-48 a local store used
     // a rollback journal, so readers were locked out for a whole write transaction: wrapping 2500 rows
     // kept semantic recall waiting past its 1.5s timeout, and 7 of 9 recalls fell back to lexical
-    // (issue-31 review M-1). WAL removes that, but a remote store still has no such guarantee, and a
-    // store an older release wrote stays in rollback mode until this ingest's pragma above runs.
+    // (issue-31 review M-1). The pragma above puts a local store in WAL, where readers are never
+    // locked out; per-row commits still matter for a remote store, which keeps its own journal mode.
     for (let k = 0; k < pending.length; k++) {
       const i = pending[k]
       await db.execute({

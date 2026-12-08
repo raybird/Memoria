@@ -16,7 +16,8 @@ import { embedTexts } from './embed.mjs'
 
 const { createClient } = await importDep('@libsql/client')
 
-// An ingest takes the exclusive lock at every commit, and failing there drops the query to the
+// Under a rollback journal (a remote store, or a local one no ingest has switched to WAL yet) an
+// ingest takes the exclusive lock at every commit, and failing there drops the query to the
 // lexical floor with no error shown. Kept well inside the caller's 4s budget for the whole helper,
 // which the model's cold load also spends. Remote clients ignore it.
 const BUSY_TIMEOUT_MS = 1_500
