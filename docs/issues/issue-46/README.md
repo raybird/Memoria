@@ -18,6 +18,14 @@
 - 不改變任何 CLI 命令名稱、旗標、JSON 回應結構或 HTTP API 契約。
 - 在風險探測（Phase 1）尚未取得相容性證據且關鍵決策（TBD-1～3）尚未核准前，不直接移除 `better-sqlite3`。
 
+## 現況
+
+**現行 review**: review-17a399f.md
+
+| 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
+| --- | --- | --- | --- |
+| 草稿 PR #2（只用來跑 CI） | `gh pr view 2 --json state,isDraft,headRefOid` | OPEN、draft、head 17a399f；CI run 47986805092 第 2 輪全綠 | 2026-12-08 |
+
 ## 快速導覽
 
 ### 當前流程
@@ -98,7 +106,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: 60f7c6b497f99ebc49c436da19424883c8b7569f
 - **核准來源**: 2026-12-04 使用者看過 SCN-001～004 的清單（含 TBD-1 定案後改寫的 SCN-001、SCN-004）後選「全部核准（建議）」，涵蓋 SCN-001、SCN-002、SCN-003、SCN-004。2026-12-04 依 TBD-4 修訂 SCN-003（補技能腳本一行），使用者看過修訂文字後選「核准（建議）」，重新核准 SCN-003。2026-12-04 依 TBD-1 修訂（Node 下限改為 22.16）改寫 SCN-001、SCN-004 的 Given，使用者看過修訂文字後選「>=22.16（建議）」，重新核准 SCN-001、SCN-004。
 
 全部 Scenario 於 2026-12-04 核准
@@ -151,6 +159,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-08 | 推送分支並開草稿 PR #2，只用來觸發 CI（CI 只在 main 與 PR 上跑，使用者選擇此方式）；Task 4.2 完成：常青文件與 CHANGELOG 同步 Node 22.16 與 `node:sqlite` |
 | 2026-12-08 | Task 3.6 完成：PR #2 的 CI run 47985729364 全部 job 綠（http-mcp 的已知向量 ingest 偶發失敗重跑後通過），Phase 3 結束 |
 | 2026-12-08 | Task 4.1 完成：沒有編譯工具鏈的 `node:22-slim` 容器內，npm 與 no-clone 兩條路線都能安裝、smoke 通過，技能腳本產出 payload 並推進游標，stderr 不含 SQLite 警告；Phase 4 結束，13 個 Task 全部完成 |
+| 2026-12-08 | 完整範圍獨立審查 [review-17a399f.md](./review-17a399f.md)：RETURN TO execute-task，MUST FIX M-1 技能腳本的 SQLite 連線沒有 busy timeout（舊版預設等 5000 毫秒）；回填核准 commit 60f7c6b |
 
 ---
 **建立日期**: 2026-12-04  
