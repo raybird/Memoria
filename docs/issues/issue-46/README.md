@@ -147,6 +147,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-08 | Task 3.3 完成：測試腳本與 driver 經共用 helper `scripts/lib/sqlite.cjs` 改用 `node:sqlite`，32 支腳本全綠；以 helper 層的讀寫變異確認 19 支用到它的腳本沒有假綠 |
 | 2026-12-08 | Task 3.4 完成：兩支技能腳本經同目錄的 `sqlite.mjs` 改用 `node:sqlite`，`test-mcp-e2e.sh` 新增無 better-sqlite3 環境的產出 payload 與推進游標測試並先紅後綠 |
 | 2026-12-08 | Task 3.5 完成：移除 better-sqlite3 依賴，`engines.node`、preflight 與 `install.sh` 門檻改為 22.16（兩者都先紅後綠），打包改為禁止 better-sqlite3，CI 最低版本 job 改為 Node 22.16.0 並加跑單元測試 |
+| 2026-12-08 | Task 3.6 本機部分完成：1.41.2 寫入的資料庫由新版直接讀寫，verify 通過、stats／recall／brief 一致；本機全量回歸 37 項全綠；待推送後的 GitHub Actions |
 
 ---
 **建立日期**: 2026-12-04  

@@ -261,8 +261,17 @@
   - `pnpm run test:unit`、CI 五組（core、adapters、wiki、http-mcp、repo）、npm-install 組與新的最低版本 smoke 全綠，含 issue-33 跨程序租約與 Daily 併發測試。
   - 推送後 GitHub Actions 全部 job 綠。
 - 驗證：全量回歸作外層證據；各 Task 的單元測試已覆蓋底層，這裡不另加重複紅燈。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：📝 待實作（本機部分完成，待推送後的 GitHub Actions）
+- 證據（2026-12-08，本機 Node 22.20.0）：
+  - **舊資料庫相容**：`bash docs/issues/issue-46/probe/compat-old-db.sh <v1.41.2 的 dist/cli.mjs>`，在暫存的 `HOME`／`MEMORIA_HOME` 執行，跑完刪除。
+    - 先確認舊 bundle 載入 better-sqlite3、新 bundle 不含它。
+    - 舊版（npm 安裝的 1.41.2）寫入：sync 範例 session、三則 remember（一般、`--durable`、`--verify`）、一則 `--supersedes`、repo 註冊與同步、recall 加 explicit feedback、wiki build。
+    - 新版不重建直接讀：`verify --json` 全部 pass；stats（遞迴排序後整份比對，排除會被快照本身的 recall 改變的 `recallRouting`）、三個查詢的 recall 命中 id、`brief --global --stdout`（排除時間戳行）與舊版完全相同。
+    - 新版寫入：remember 與 repo sync 成功、recall 找得到新寫入的筆記、再次 `verify` 通過。結果：`PASS: old database read with identical results, written by the new build, verify ok`。
+    - 反向自檢：在舊版快照之後多寫一筆，比對失敗於 `FAIL: stats differs between old and new on the same database`（events 7→8、sessions 5→6）。
+  - **全量回歸（本機）**：`pnpm run test:unit` 28 項全綠；`bash -n install.sh`、`pnpm run release:docs-check` 通過；CI 五組 32 支腳本（含 `test-repo-sync.sh` 的 issue-33 跨程序租約、`test-cli-memory.sh` 的 Daily 併發）、npm-install 組（`test-installer-platform`、`test-service-manager`、`test-npm-install`）、`pnpm run release:package` 與 `test-no-clone-install.sh` 共 37 項全部 exit 0，輸出中沒有任何 `ExperimentalWarning: SQLite`。
+  - **最低版本 smoke**：本機以 Node 22.16.0 模擬 `min-node-smoke`，見 Task 3.5 證據。
+  - **待完成**：推送後 GitHub Actions 全部 job 綠（含 macOS 的 npm-install 與 Node 22.16.0 的 `min-node-smoke`）。推送需使用者指示。
 
 ## Phase 4 — 無編譯工具鏈安裝驗證與常青文件
 
