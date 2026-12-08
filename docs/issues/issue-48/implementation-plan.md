@@ -7,7 +7,7 @@
 - `skills/memoria-vector/vector-recall.mjs` 先查 `vector_top_k('memoria_vectors_idx', …)`，拋錯才退回 `ORDER BY vector_distance_cos(...) LIMIT ?` 精確掃描。近似索引的結果不穩定時不會拋錯，所以退回路徑接不到這種情況。
 - `scripts/test-vector-recall.sh` 的 `build_full_index35` 最多重建 5 次，直到 helper 單次查詢回對列數。它用在兩處：issue-35 SCN-001／SCN-002（`vec35`，4 列）與補位案例（`vec35r`，10 列）。SCN-006 的 CLI／HTTP 比對也用同一個庫，沒有重驗。
 - 大量 ingest 段落（`recall keeps answering while a large ingest writes`）以 `2>/dev/null | grep -q '"hits"'` 判定，失敗時只累加次數。
-- 實測數據見 [README.md](./README.md#現況)。
+- 實測數據見 [README.md](./README.md#調查結果)。
 
 ### 2. 設計方案
 
@@ -50,7 +50,7 @@
        | 20,000 | 11.2／12.0 | 23.1／25.1 | 0.664 |
        | 50,000 | 10.6／11.6 | 58.5／78.4 | 0.564 |
 
-       近似索引約 10 毫秒、不隨列數變化；精確掃描隨列數線性成長，兩者在約 10,000 列交叉。5 萬列時精確掃描 p95 也只有 78 毫秒，離 helper 的 4 秒預算很遠。隨機向量是近似索引的最壞情況，重合率只作參考；真實 4758 列語料的重合率是 1.000（[README.md](./README.md#現況)）。
+       近似索引約 10 毫秒、不隨列數變化；精確掃描隨列數線性成長，兩者在約 10,000 列交叉。5 萬列時精確掃描 p95 也只有 78 毫秒，離 helper 的 4 秒預算很遠。隨機向量是近似索引的最壞情況，重合率只作參考；真實 4758 列語料的重合率是 1.000（[README.md](./README.md#調查結果)）。
      - **門檻**：`EXACT_SCAN_MAX_ROWS = 10000`。取延遲交叉點：門檻以下精確掃描不比近似索引慢，結果又是確定的；門檻以上近似索引的延遲優勢才開始擴大。門檻設在 10,000 時，精確掃描最慢約 13 毫秒（p95）。
      - **小庫重現**：[probe/small-store.mjs](./probe/small-store.mjs)，issue-35 的資料形狀，每次建庫查 10 次：
        - stub：24 次建庫中有 6 次近似索引的列數跳動（例如 `2444244242`、`2224422424`），精確掃描 240 次查詢全部回 4 列。
@@ -113,15 +113,15 @@
      - 綠燈：recall 在 3 秒交易期間 76 毫秒回應。在同樣的 IO 壓力下，用真正的大量 ingest 段落跑 5 輪，1204 次呼叫 0 失敗（同條件下原本 1041 次失敗 466 次）。
      - 原本的 `recall waits out the exclusive lock of a commit` 在 WAL 下不必等待，說明改成「commit 持有鎖時 recall 照常回應」；斷言不變。
      - 回歸：本機連跑完整的 `bash scripts/test-vector-recall.sh` 10 次，10 次通過；`test-setup-onboarding`（setup 建空庫，之後再 ingest）、`test-bootstrap`、`test-repo-promotion`、`test-npm-install` 通過。
-     - 待做：推上 PR #3 後，讓 CI 的 http-mcp job 再跑 10 次。
-5. ⏳ **步驟 5：常青文件**（支援全部）
+     - CI（草稿 PR #3，run 48029401630，head 8ebf411）：http-mcp job 跑 10 次，10 次通過。大量 ingest 段落每次 143～376 次 recall，共 1,945 次，0 失敗；修正前的 head 8d01b0b 跑 10 次有 1 次失敗。第 1 次的其他 9 個 job 全綠。
+5. ✅ **步驟 5：常青文件**（支援全部）
    - 相依：步驟 2～4。
    - 產出：`skills/memoria-vector/README.md`、`docs/agents/architecture.md`、`CHANGELOG.md` `[Unreleased]`；`AGENTS.md` 有變才改。
    - 完成判準：
      - 文件寫明查詢路徑、門檻值與實測依據。
      - `pnpm run release:docs-check` 通過。
      - CI 全綠，http-mcp 不需重跑。
-   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 的 ingest 列補 WAL 與備份方式（SCN-005）；同檔補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。待 CI 結果。
+   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 的 ingest 列補 WAL 與備份方式（SCN-005）；同檔補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。`pnpm run release:docs-check` 通過。CI run 48029401630 全綠，第 1 次 http-mcp 就通過，沒有重跑；之後的 9 次是步驟 4 刻意的重複執行。
 
 ## 測試策略
 

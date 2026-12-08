@@ -17,7 +17,7 @@
 - 不改 RRF 融合、`vector_hits` 的計算方式與 recall 的 envelope。
 - 不改 embedding 模型或 stub provider。
 
-## 現況
+## 調查結果
 
 2026-12-08 實查：
 
@@ -32,6 +32,12 @@
   - 近似索引前 15 名與精確結果的重合率是 1.000。
   - 真實 e5 向量在小庫會不會不穩定，還沒驗證（實作計畫步驟 1）。
 - **(c) 本機未重現**：照測試的做法（1500 列 ingest 期間持續查詢）跑 3 輪約 350 次 recall，0 次失敗，stderr 也是空的。helper 的 busy timeout 是 1500 毫秒（`vector-recall.mjs`），core 給整支 helper 4 秒。
+
+## 現況
+
+| 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
+|---|---|---|---|
+| 草稿 PR #3 的 CI（只用來跑 CI，不從 PR 合併） | `gh run list --branch issue-48-vector-exact-scan -L 1 --json headSha,conclusion` | head 8ebf411，run 48029401630 全綠，http-mcp 重複 10 次全部通過 | 2026-12-08 |
 
 ## 涉及檔案
 
@@ -92,7 +98,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: 8ebf411
 - **核准來源**: 2026-12-08 使用者回覆「全部核准並提交到 main（建議）」（SCN-001～SCN-004）
 - **核准來源**: 2026-12-08 使用者對 TBD-2 回覆「向量庫改 WAL（建議）」，該選項寫明新增 SCN-005（SCN-005）
 
@@ -129,4 +135,4 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 **建立日期**: 2026-12-08  
 **分級**: Medium — helper、測試腳本與文件多檔修改，邏輯直觀  
 **風險**: Medium — 門檻依實測決定，ingest 期間失敗的根因未知\
-**狀態**: 實作中
+**狀態**: 審查中
