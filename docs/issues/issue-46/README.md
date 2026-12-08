@@ -20,11 +20,11 @@
 
 ## 現況
 
-**現行 review**: review-17a399f.md
+**現行 review**: review-1774a88.md
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 | --- | --- | --- | --- |
-| 草稿 PR #2（只用來跑 CI） | `gh pr view 2 --json state,isDraft,headRefOid` | OPEN、draft、head 17a399f；CI run 47986805092 第 2 輪全綠 | 2026-12-08 |
+| 草稿 PR #2（只用來跑 CI） | `gh pr view 2 --json state,isDraft,headRefOid` | OPEN、draft、head 1774a88；CI run 47991151153 第 1 輪 http-mcp 向量 ingest 偶發失敗，重跑後 10 個 job 全綠 | 2026-12-08 |
 
 ## 快速導覽
 
@@ -136,6 +136,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | TBD-3 | `SPEC.md` §119 過時的跨進程限制陳述（已於 `issue-33` 實作）是否在本 issue 順手同步，或另做單獨文件微調先行修正 | 已解決（2026-12-04 使用者選「現在另外改」）：`SPEC.md:119` 已改寫為 issue-33 之後的行為（租約讓第二個程式等待 `MEMORIA_REPO_SYNC_WAIT_MS` 後回 `repository_sync_busy`），與本次決策紀錄同一個提交，Phase 4 不再包含這項。代價：無，只改一行文件 | 影響 Phase 4 常青文件範圍 |
 | TBD-4 | 隨 npm 套件發布的 `skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` 與 `update-mcp-sync-state.mjs` 直接 import `better-sqlite3`，原本的涉及檔案與盤點都沒列；移除依賴後兩支會載入失敗，doctor 指示的向量補齊流程跟著斷（decompose 時發現） | 已解決（2026-12-04 使用者選「納入本 issue 一起改」）：兩支改用 `node:sqlite`，套用同一個只抑制 SQLite 警告的做法；SCN-003 補一行並重新核准，涉及檔案補上兩支。代價：範圍多兩支腳本，`test-repo-promotion.sh` 已有呼叫可當回歸 | 影響 `SCN-003`、涉及檔案 |
 | TBD-5 | [review-17a399f.md](./review-17a399f.md) 的建議 S-1～S-3、N-1～N-7 要不要處理 | 已解決（2026-12-08 使用者逐項選建議答案）：S-1 測試 helper 補 busy timeout、S-2 CLI 在 22.16 以下印出寫明門檻的錯誤、N-1＋N-5 刪死碼並讓測試 helper 重用技能那份、N-2 交易擋 Promise、N-3＋N-4 補測試，都隨 M-1 在 Task 4.3 修正；S-3 在 plan 補記 CI 失敗型態，測試前提的不穩定另開 issue-48。N-6（`install.sh` 讀到非數字版本時判斷落入通過）與 N-7（Node 24 的 `node:sqlite` 接受布林綁定，比 better-sqlite3 寬鬆）不修：前者 `node -p` 實際不會回非數字，後者不是回歸，core 沒有綁布林（bind-hook 0 筆） | 影響 Task 4.3 範圍；N-6、N-7 維持現狀 |
+| TBD-6 | review-1774a88.md 的建議：S-4 文件寫「另開 issue-48」但 issue-48 尚未建立；N-8 沒有自動化測試鎖住 `loadSqlite` 會先檢查 Node 版本 | 已解決（2026-12-08 使用者選建議答案）：S-4 於 issue-46 合併後在 main 以 new-issue 建立 issue-48，分支與 PASS 不動；N-8 不修，記在這裡：CI 沒有舊版 Node，版本檢查由單元測試鎖住判斷本身、以 Node 18.18.2／20.12.2／20.19.2 的手動實測證明 CLI 會印出門檻，拿掉 `loadSqlite` 裡那一行呼叫不會讓自動測試失敗 | issue-48 合併後建立；N-8 維持現狀 |
 
 ## Timeline
 
@@ -162,9 +163,10 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-08 | Task 4.1 完成：沒有編譯工具鏈的 `node:22-slim` 容器內，npm 與 no-clone 兩條路線都能安裝、smoke 通過，技能腳本產出 payload 並推進游標，stderr 不含 SQLite 警告；Phase 4 結束，13 個 Task 全部完成 |
 | 2026-12-08 | 完整範圍獨立審查 [review-17a399f.md](./review-17a399f.md)：RETURN TO execute-task，MUST FIX M-1 技能腳本的 SQLite 連線沒有 busy timeout（舊版預設等 5000 毫秒）；回填核准 commit 60f7c6b |
 | 2026-12-08 | 使用者決定審查建議的處理方式（TBD-5）；Task 4.3 完成：技能腳本與測試 helper 補 busy timeout（先紅後綠＋變異）、CLI 在舊 Node 印出寫明 22.16 的錯誤、交易擋 Promise、刪死碼、補測試；全量回歸 44 項與 Node 22.16.0 通過 |
+| 2026-12-08 | 增量覆審 review-1774a88.md：PASS（M-1 與決定修的建議都已修好）；使用者決定 S-4 合併後建 issue-48、N-8 記入待確認（TBD-6）；PR #2 的 CI run 47991151153 重跑後全綠；狀態改為已完成，待合併 |
 
 ---
 **建立日期**: 2026-12-04  
 **分級**: Large  
 **風險**: High\
-**狀態**: 實作中
+**狀態**: 已完成
