@@ -38,7 +38,7 @@ This reference supports `SKILL.md` for deeper implementation details.
 
 Recall/runtime notes:
 
-- `recall` supports `mode=keyword|tree|hybrid`
+- `recall` supports `mode=keyword|tree|hybrid|vector`; `vector` is opt-in semantic recall that needs `LIBSQL_URL` and the `skills/memoria-vector` helper (installed by `memoria setup --vector`), and otherwise falls back to lexical recall with `meta.route_mode=vector_unavailable` (or `vector_timeout`)
 - trivial recall queries may return `meta.route_mode=skipped`
 - imported sessions can include optional `scope` (for example `agent:main`, `user:alice`, `project:Memoria`)
 
@@ -46,40 +46,28 @@ Skill validation (if available):
 
 - `skills-ref validate skills/memoria-memory-sync`
 
-## CI Parity Checklist
+## Tests and CI
 
-Run in this order when making behavior changes:
+The test and CI commands live in the source repository, not in the installed package. Follow the
+"CI Parity Checklist" in https://github.com/raybird/Memoria/blob/main/AGENTS.md, which mirrors
+`.github/workflows/ci.yml`; when the two disagree, follow CI.
 
-1. `pnpm install`
-2. `pnpm run check`
-3. `pnpm run build`
-4. `node dist/cli.mjs --help`
-5. `bash -n install.sh`
-6. `bash scripts/test-smoke.sh`
-7. `bash scripts/test-mcp-e2e.sh`
+Tests come in two kinds:
 
-## Single-Test Focus
-
-This repository currently has two explicit test scripts:
-
-- `bash scripts/test-smoke.sh`
-- `bash scripts/test-mcp-e2e.sh`
-
-No Jest/Vitest/Pytest suite is configured.
+- `tests/**/*.test.ts` (Node's built-in `node:test`, run by `pnpm run test:unit`): pure-function and
+  module tests. New tests of that kind go here.
+- `scripts/test-*.sh`: cross-process, CLI-bundle, install and non-invasive contracts.
 
 ## Data Model Notes
 
-Current database tables:
+The schema is created and upgraded in `src/core/db/schema.ts` (`initDatabase()`); read the tables
+there rather than from a list here.
 
-- `sessions`
-- `events`
-- `skills`
-- `memory_nodes`
-- `memory_node_sources`
-- `memory_sync_state`
-- `recall_telemetry`
-
-Current write semantics use `INSERT OR REPLACE`. Preserve unless requested.
+Writes use both `INSERT OR REPLACE` and `INSERT ... ON CONFLICT ... DO UPDATE`; keep whichever a
+statement already uses unless requested. Never turn the `sessions` upsert back into `REPLACE`:
+`REPLACE` deletes the old row without firing the `AFTER DELETE` trigger, which left a stale
+full-text row behind and made recall return a re-imported session twice (issue-6,
+`src/core/db/session.ts`).
 
 Current import guardrails:
 
@@ -107,20 +95,17 @@ When modifying sync logic:
 
 ## Optional MCP/libSQL Integration Pattern
 
-If user asks to evolve memory semantics with MCP/libSQL:
+libSQL is an optional enhancement layer on top of the local SQLite store, gated by `LIBSQL_URL`:
 
-- Treat libSQL as optional enhancement path
-- Keep existing local SQLite sync functional as default path
-- Add integration behind explicit config and guardrails
-- Document required env vars and network assumptions
-- Do not silently change persistence backend
+- The local SQLite store stays the default path and the source of truth; libSQL never replaces it.
+- MCP/libSQL ingest (`mcp-memory-libsql`) adds graph-style entities and relations (see below).
+- Semantic recall is available through `recall --mode vector`: the `skills/memoria-vector` helper
+  embeds memories into libSQL native vectors and answers queries from them. It is fail-open — when
+  `LIBSQL_URL` or the helper is missing, or the helper times out, recall falls back to lexical.
+  Details and environment variables: `skills/memoria-vector/README.md`.
 
-Recommended staged rollout:
-
-1. Adapter boundary around persistence/search operations
-2. Feature flag for libSQL mode
-3. Optional semantic retrieval tools
-4. Extra verification for backward compatibility
+When extending this layer, keep it behind explicit configuration and document the required
+environment variables and network assumptions.
 
 ## Complementary Strategy (How both systems help each other)
 
@@ -149,7 +134,9 @@ Suggested runtime pattern:
 1. `./cli sync <session.json>`
 2. Build bridge payload: `node skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs --memoria-home <path>`
 3. Optional enhancement command if `LIBSQL_URL` is set
-4. Report enhancement status explicitly (ran/skipped/failed)
+4. Optional semantic ingest if `MEMORIA_VECTOR_ENABLE=1`: embeds the same payload with
+   `skills/memoria-vector/vector-ingest.mjs`; a failure is logged and the run continues
+5. Report enhancement status explicitly (ran/skipped/failed)
 
 Helper wrapper in this skill:
 

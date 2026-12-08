@@ -46,9 +46,18 @@
 | TBD-3 | AC-1～AC-3 待核准 | 已解決（2026-12-08 全部核准） | AC-1～AC-3 |
 
 ## 實作與驗證步驟
-1. ⏳ **AC-1、AC-2：測試與 CI 兩節收成指向 GitHub 上 `AGENTS.md` 的一段** — 產出：`REFERENCE.md`；完成判準：AC-1 的 grep 符合、`npm pack --dry-run` 確認檔案位置、人工比對分工說明與 `AGENTS.md`
-2. ⏳ **AC-3：修正其他過時處** — 產出：`REFERENCE.md`；相依：無；完成判準：AC-3 的 grep 各有結果，每一句改寫都附對照的程式位置，記在本步驟證據
-3. ⏳ **收尾驗證** — 相依：步驟 1、2；完成判準：`pnpm run release:docs-check` 通過；`bash scripts/test-npm-install.sh` 通過（套件內容沒有因此改變）
+1. ✅ **AC-1、AC-2：測試與 CI 兩節收成指向 GitHub 上 `AGENTS.md` 的一段** — 產出：`REFERENCE.md`；完成判準：AC-1 的 grep 符合、`npm pack --dry-run` 確認檔案位置、人工比對分工說明與 `AGENTS.md`
+   - 證據（2026-12-08）：`## CI Parity Checklist` 與 `## Single-Test Focus` 合併成 `## Tests and CI`（全 repo 沒有連到舊錨點的連結）。AC-1 否定 grep 無結果，肯定 grep 命中第 52 行；網址與 `package.json` 的 `repository`（github.com/raybird/Memoria）一致。`npm pack --dry-run` 的檔案清單含 `references/REFERENCE.md`，不含 `AGENTS.md` 與 `scripts/`。
+   - 分工兩句對照 `AGENTS.md` 第 121 行起的單測指引：`tests/**/*.test.ts` 用 `node:test`、`pnpm run test:unit` 執行，放新的純函式與模組測試；`scripts/test-*.sh` 放跨程序、CLI bundle、安裝與非侵入契約。
+2. ✅ **AC-3：修正其他過時處** — 產出：`REFERENCE.md`；相依：無；完成判準：AC-3 的 grep 各有結果，每一句改寫都附對照的程式位置，記在本步驟證據
+   - 證據（2026-12-08）：AC-3 的 grep 命中第 41、63、136 行。逐句對照：
+     - recall 模式：`vector` 退回字面時的 `route_mode` 取自 `src/core/memoria.ts:754`（`vector_timeout`／`vector_unavailable`）；helper 由 `memoria setup --vector` 安裝（issue-25）。
+     - Data Model Notes：表由 `src/core/db/schema.ts` 的 `initDatabase()` 建立與升級。寫入方式實查是混用：`INSERT OR REPLACE` 在 9 個檔、`ON CONFLICT ... DO UPDATE` 在 7 個檔，所以沒有照 AC-3 原文寫「其餘沿用 `INSERT OR REPLACE`」，改成「保留各語句原本的寫法」，並寫明 `sessions` 不可改回 `REPLACE` 的原因（`src/core/db/session.ts` 第 16 行起的註解，issue-6）。
+     - MCP/libSQL 一節：改寫成現況，語意召回由 `skills/memoria-vector` 提供、fail-open、本機 SQLite 仍是真相來源，細節指向 `skills/memoria-vector/README.md`（同在 npm 套件內）。
+     - 增強流程第 4 步：`MEMORIA_VECTOR_ENABLE=1` 時以 `vector-ingest.mjs` embed 同一份 payload，失敗只記錄、繼續（`run-sync-with-enhancement.sh` 第 88～95 行）。
+   - 不在範圍：`## Complementary Strategy` 的 MCP bridge 契約維持原樣。
+3. ✅ **收尾驗證** — 相依：步驟 1、2；完成判準：`pnpm run release:docs-check` 通過；`bash scripts/test-npm-install.sh` 通過（套件內容沒有因此改變）
+   - 證據（2026-12-08）：`release:docs-check` 通過（v1.41.2）；`test-npm-install.sh` exit 0（`[npm-install] ok`）。只改一份 Markdown，沒有程式變更，不跑其他測試。
 
 ## Timeline
 
@@ -57,9 +66,10 @@
 | 2026-12-04 | 建立：issue-45 TBD-7 決定另開本 issue；待確認 TBD-1～2 並核准 AC-1、AC-2 |
 | 2026-12-08 | TBD-1、TBD-2 定案：測試與 CI 改指向 GitHub 上的 `AGENTS.md`，範圍擴及同檔其他過時處，新增 AC-3 |
 | 2026-12-08 | AC-1～AC-3 核准，狀態改為開發中 |
+| 2026-12-08 | 步驟 1～3 完成，待獨立審查 |
 
 ---
 **建立日期**: 2026-12-04  
 **分級**: Small  
 **風險**: Low\
-**狀態**: 開發中
+**狀態**: 審查中
