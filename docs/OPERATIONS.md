@@ -384,8 +384,8 @@ where it used to re-embed everything (issue-31). Since issue-48 ingest switches 
 store to WAL, where writing never locks semantic recall out; before that a local store used a
 rollback journal, each commit blocked readers, and with a slow fsync a recall could wait past its
 1.5s limit and fall back to lexical results. A store written by an older release switches on its
-next ingest. Rows are still committed one at a time, so a store still in rollback-journal mode (a
-remote one) is never locked for a whole large write. Back up a local store by copying `vectors.db`
+next ingest. Rows are still committed one at a time. A remote store's journal mode is
+set by its server, and the recall's 1.5s busy timeout applies only to a local store. Back up a local store by copying `vectors.db`
 together with its `-wal` and `-shm` files, or while no ingest is running.
 
 When a session has no tree node yet, doctor also reports `tree index` as failing, and the vector

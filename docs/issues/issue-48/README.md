@@ -124,6 +124,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | TBD-1 | SCN-003 怎麼在測試中觀察「走近似索引」：以 stub 建出超過門檻的庫太慢（1500 列 ingest 約十幾秒），可能需要測試用的門檻覆寫（例如環境變數），或讓 helper 輸出所走的路徑 | 已解決（2026-12-08 使用者選「環境變數覆寫門檻＋輸出 search 欄位（建議）」）：helper 讀 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（預設 10000，不是非負整數時用預設值），stdout 多 `search: "exact" \| "index"`；core 只讀 `hits`，不受影響。代價是多一個調校用環境變數與一個輸出欄位 | SCN-003 的驗證方式；不影響 SCN-001、SCN-002、SCN-004 |
 | TBD-2 | 大量 ingest 期間 recall 失敗的修法：根因是 rollback journal 下逐列 commit 的寫入鎖，fsync 慢時 helper 等鎖超過 1.5 秒（CI run 48009009410 第 6 次的 stderr 是 `SQLITE_BUSY: database is locked`）。本機 IO 壓力下各 5 輪：原本 1041 次失敗 466 次、helper 每 1 毫秒重試 2941 次失敗 45 次、向量庫改 WAL 9872 次 0 失敗 | 已解決（2026-12-08 使用者選「向量庫改 WAL（建議）」）：ingest 開庫時對 `file:` 的庫設 `PRAGMA journal_mode=WAL`，遠端不動，既有的庫在下一次 ingest 時切換；新增 SCN-005，概述的「不做」改寫。代價：`vectors.db` 旁多 `-wal`／`-shm` 檔，只複製 `vectors.db` 的備份在寫入中可能不完整；WAL 不支援網路檔案系統 | 新增 SCN-005；步驟 4 改為修正 |
 | TBD-3 | [review-e5ac894.md](./review-e5ac894.md) 的建議 S-1、S-2、N-1～N-4 要不要處理 | 已解決（2026-12-08 使用者回覆「照建議」，六項都修）：S-1 busy timeout 那段測試先把庫切回 rollback journal，SCN-005 改成自己從 rollback 庫開始；S-2 `docs/OPERATIONS.md` 改成 WAL 的說明並補備份方式；N-1 helper 與 ingest 的註解改成 WAL 之後的實況；N-2 helper README 寫明沒有可嵌入的 entity 時不切換；N-3 helper README 補遠端也套用門檻與其代價；N-4 風險欄改寫、測試策略表補 SCN-005 | 不改驗收；修正後增量覆審 |
+| TBD-4 | [review-af3f71d.md](./review-af3f71d.md) 的建議 N-5（三處文字把遠端庫說成 rollback journal、靠 busy timeout）、N-6（計畫把 8ebf411 的 CI 證據收進 review-e5ac894 修正段） | 已解決（2026-12-08 使用者選「兩項都修（建議）」）：N-5 改成遠端庫的 journal 模式由伺服器決定、busy timeout 只對本機庫有效；N-6 把 CI 證據移回 SCN-005 修正段 | 不改驗收；修正後增量覆審 |
 
 ## Timeline
 
@@ -136,6 +137,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | 2026-12-08 | 獨立審查 review-e5ac894.md：PASS（無 MUST FIX；建議 S-1、S-2、N-1～N-4 待決定） |
 | 2026-12-08 | 審查建議全部照建議修正（TBD-3），待增量覆審 |
 | 2026-12-08 | 增量覆審 review-af3f71d.md：PASS（無 MUST FIX、SHOULD FIX；建議 N-5、N-6 待決定） |
+| 2026-12-08 | N-5、N-6 照建議修正（TBD-4），待增量覆審 |
 
 ---
 **建立日期**: 2026-12-08  

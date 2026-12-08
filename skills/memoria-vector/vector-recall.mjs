@@ -16,10 +16,11 @@ import { embedTexts } from './embed.mjs'
 
 const { createClient } = await importDep('@libsql/client')
 
-// Under a rollback journal (a remote store, or a local one no ingest has switched to WAL yet) an
+// A local store that no ingest has switched to WAL yet still uses a rollback journal, where an
 // ingest takes the exclusive lock at every commit, and failing there drops the query to the
 // lexical floor with no error shown. Kept well inside the caller's 4s budget for the whole helper,
-// which the model's cold load also spends. Remote clients ignore it.
+// which the model's cold load also spends. Remote clients ignore it: a remote store's journal mode
+// and locking are up to its server.
 const BUSY_TIMEOUT_MS = 1_500
 
 // issue-48: libSQL's vector index (DiskANN) is approximate, and on a small store the same query

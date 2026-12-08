@@ -253,8 +253,8 @@ db.close()
 }
 
 # Ingest leaves a local store in WAL (issue-48), where a commit never blocks this recall, so the store
-# is put back in rollback-journal mode first: a remote store, or a local one no ingest has switched
-# yet, still depends on the recall's busy timeout, and only this case guards it.
+# is put back in rollback-journal mode first: a local store that no ingest has switched yet still
+# depends on the recall's busy timeout, and only this case guards it.
 echo "[vector] recall waits out the exclusive lock of a commit"
 [ "$(journal_mode48 "$VECDB" delete)" = "delete" ] || { echo "  ✗ could not put the store in rollback-journal mode"; exit 1; }
 hold_vector_lock "BEGIN EXCLUSIVE" 700
