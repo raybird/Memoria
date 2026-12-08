@@ -217,4 +217,47 @@ if (dupes !== 0) { console.error('re-sync produced ' + dupes + ' duplicated reca
 if (process.argv[1] !== process.argv[2]) { console.error('recall hit count changed after re-sync: ' + process.argv[1] + ' -> ' + process.argv[2]); process.exit(1); }
 " "$HITS_ONCE" "$HITS_TWICE"
 
+# issue-46 SCN-004: loading node:sqlite prints an ExperimentalWarning on Node 22. The CLI drops that
+# one warning and nothing else: stdout stays parseable, stderr carries no SQLite warning, and a
+# warning raised after the database was opened (beforeExit, via NODE_OPTIONS) still reaches stderr —
+# raising it earlier would pass even with a filter that swallowed everything.
+echo "[smoke] SQLite ExperimentalWarning is filtered, other warnings are not"
+if node -e "process.getBuiltinModule('node:sqlite')" 2>&1 | grep -q "ExperimentalWarning: SQLite"; then
+  WARN_DIR="$TMP_MEMORIA_HOME/warn46"
+  mkdir -p "$WARN_DIR/repo"
+  cat > "$WARN_DIR/other-warning.mjs" <<'JS'
+let sent = false
+process.on('beforeExit', () => {
+  if (sent) return
+  sent = true
+  process.emitWarning('raised after the database was opened', 'Issue46OtherWarning')
+})
+JS
+  git -C "$WARN_DIR/repo" init -q
+  git -C "$WARN_DIR/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  MEMORIA_HOME="$TMP_MEMORIA_HOME" node "$ROOT_DIR/dist/cli.mjs" repo add "$WARN_DIR/repo" --name warn46 >/dev/null 2>&1
+  check_quiet() { # $1 label, $2 'json'|'text', rest: CLI args
+    local label="$1" kind="$2"; shift 2
+    MEMORIA_HOME="$TMP_MEMORIA_HOME" NODE_OPTIONS="--import $WARN_DIR/other-warning.mjs" \
+      node "$ROOT_DIR/dist/cli.mjs" "$@" >"$WARN_DIR/out" 2>"$WARN_DIR/err"
+    if grep -q "ExperimentalWarning: SQLite" "$WARN_DIR/err"; then
+      echo "  ✗ $label: stderr carries the SQLite ExperimentalWarning"; cat "$WARN_DIR/err"; exit 1
+    fi
+    if ! grep -q "Issue46OtherWarning: raised after the database was opened" "$WARN_DIR/err"; then
+      echo "  ✗ $label: a non-SQLite warning no longer reaches stderr"; cat "$WARN_DIR/err"; exit 1
+    fi
+    if [ "$kind" = json ]; then
+      node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$WARN_DIR/out" \
+        || { echo "  ✗ $label: stdout is not JSON"; cat "$WARN_DIR/out"; exit 1; }
+    else
+      grep -q "Memoria Brief" "$WARN_DIR/out" || { echo "  ✗ $label: stdout lacks the brief"; cat "$WARN_DIR/out"; exit 1; }
+    fi
+  }
+  check_quiet "recall --json" json recall "TypeScript CLI migration" --json
+  check_quiet "brief" text brief --global --stdout
+  check_quiet "repo status --json" json repo status warn46 --json
+else
+  echo "  (this Node prints no SQLite ExperimentalWarning — nothing to filter, check skipped)"
+fi
+
 echo "[smoke] ok"

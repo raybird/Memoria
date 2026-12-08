@@ -24,9 +24,26 @@ export interface DbConnection {
 }
 
 // node:sqlite is loaded on first use rather than imported: on Node 22 loading it prints an
-// ExperimentalWarning, and the CLI entry has to install its filter before that happens (issue-46
-// §7 — a static import is evaluated before any code of the importing module can run).
+// ExperimentalWarning, and the filter below has to be in place before that happens (issue-46 §7 —
+// a static import is evaluated before any code of the importing module can run, so it cannot be
+// filtered). Doing it here covers every entry point that opens a database: the CLI, `serve`, and
+// code that imports core directly.
 let sqlite: typeof import('node:sqlite') | undefined
+
+// Drops the one warning a supported driver prints on every run and that a user can do nothing
+// about; every other warning, ExperimentalWarnings about anything else included, goes through.
+function loadSqlite(): typeof import('node:sqlite') {
+    const emitWarning = process.emitWarning
+    process.emitWarning = function (this: NodeJS.Process, warning: string | Error, ...rest: unknown[]) {
+        const opt = rest[0]
+        const type = typeof opt === 'string' ? opt
+            : (opt as { type?: string } | undefined)?.type ?? (warning instanceof Error ? warning.name : undefined)
+        const message = warning instanceof Error ? warning.message : String(warning)
+        if (type === 'ExperimentalWarning' && message.includes('SQLite')) return
+        return (emitWarning as (...args: unknown[]) => void).call(this, warning, ...rest)
+    } as typeof process.emitWarning
+    return process.getBuiltinModule('node:sqlite')
+}
 
 // Named parameters a statement uses. String literals, quoted identifiers and comments are removed
 // first so '@' or ':' inside them is not mistaken for a parameter.
@@ -128,7 +145,7 @@ export function openDb(dbPath: string, opts: WithDbOptions = {}): DbConnection {
         const { existsSync } = process.getBuiltinModule('node:fs')
         if (!existsSync(dbPath)) throw new Error(`unable to open database file: ${dbPath} does not exist`)
     }
-    sqlite ??= process.getBuiltinModule('node:sqlite')
+    sqlite ??= loadSqlite()
     return new Connection(new sqlite.DatabaseSync(dbPath, {
         readOnly: Boolean(opts.readonly),
         timeout: SQLITE_BUSY_TIMEOUT_MS

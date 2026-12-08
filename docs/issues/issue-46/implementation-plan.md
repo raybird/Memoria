@@ -163,8 +163,16 @@
   - 綠燈：三個命令的 stdout 可解析（brief 為預期文字），stderr 不含 SQLite 警告。
   - 同一次執行用 `NODE_OPTIONS` 或測試鉤子觸發另一個警告，stderr 仍然看得到它。
 - 驗證：CLI 外層測試涵蓋整個可觀察行為，單迴圈合併：過濾邏輯只有這一個出口，沒有另一層保障需要分開驗。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08，本機 Node 22.20.0）：
+  - **位置調整**：過濾裝在 `src/core/db/connection.ts` 第一次載入 `node:sqlite` 的前一刻（`loadSqlite()`），不寫在 `src/cli.ts`。效果相同（載入前就裝好，Task 1.2 第 10 項的延後載入條件成立），另外涵蓋 `serve` 與直接引用 core 的程式。只丟掉訊息含 `SQLite` 的 `ExperimentalWarning`，其他警告照常交給原本的 `process.emitWarning`。
+  - **測試**：`scripts/test-smoke.sh` 新增「SQLite ExperimentalWarning is filtered, other warnings are not」一段，對 `recall --json`、`brief --global --stdout`、`repo status warn46 --json` 各檢查三件事：stdout 可解析（brief 含 `Memoria Brief`）、stderr 不含 `ExperimentalWarning: SQLite`、`NODE_OPTIONS=--import` 掛在 `beforeExit` 的 `Issue46OtherWarning` 出現在 stderr。
+    - 另一個警告刻意在資料庫打開之後才發出：在過濾器裝上前發出的警告，即使過濾器吞掉全部警告也照樣看得到，會是假綠。
+    - 反向自檢：先確認這個 Node 載入 `node:sqlite` 會印警告才執行；Node 24 起不印，這段跳過並註明。
+  - **紅燈**：加過濾前，smoke 失敗於 `✗ recall --json: stderr carries the SQLite ExperimentalWarning`；同一次輸出也看得到 `Issue46OtherWarning`，證明檢查機制可靠。
+  - **綠燈**：加過濾後 smoke 通過，整份輸出沒有任何 SQLite 警告。
+  - **變異檢查**：把過濾條件改成吞掉全部警告，smoke 失敗於 `✗ recall --json: a non-SQLite warning no longer reaches stderr`；還原後通過。
+  - **回歸**：`pnpm run check`、`pnpm run build` 通過，`pnpm run test:unit` 24 項全綠；CI 五組 32 支腳本全部通過，輸出中沒有任何 `ExperimentalWarning: SQLite`。Task 3.1 時因警告混進 JSON 而失敗的 `test-cli-memory`、`test-migrations`、`test-bootstrap`、`test-repo-edge` 都已通過。
 
 ### Task 3.3 — 測試腳本與 driver 改用 `node:sqlite`
 - 產出與範圍：21 支測試腳本與 driver 裡載入 `better-sqlite3` 的 64 行（清冊見 technical-analysis.md 第六節，含 `$BSQ` 路徑變數），改用 `node:sqlite`，可以抽成共用 helper。
