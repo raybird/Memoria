@@ -19,11 +19,11 @@ Memoria keeps decisions, pitfalls and learned skills in local SQLite, then recal
 | Memory workspace | Browse, search and read full memories, reasons and sources in a local, read-only UI |
 | Integrations | CLI, HTTP API, source-level Node.js SDK and agent adapters sharing one core |
 
-The core runs locally with three runtime dependencies: `better-sqlite3`, `commander` and `zod`. MCP/libSQL is optional; SQLite remains the source of truth. See the [MCP/libSQL guide](docs/MCP_INTEGRATION.md) when you need semantic indexing or cross-system graph projection.
+The core runs locally on Node's built-in `node:sqlite` with two runtime dependencies, `commander` and `zod`, so installing compiles nothing. MCP/libSQL is optional; SQLite remains the source of truth. See the [MCP/libSQL guide](docs/MCP_INTEGRATION.md) when you need semantic indexing or cross-system graph projection.
 
 ## Quick start
 
-Requires **Node.js ≥ 18**. Install once and run the guided setup (or pass explicit flags):
+Requires **Node.js ≥ 22.16**. Install once and run the guided setup (or pass explicit flags):
 
 ```bash
 npm install -g @raybird.chen/memoria

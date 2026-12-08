@@ -19,11 +19,11 @@ Memoria 將決策、踩坑經驗與學到的技能保存到本地 SQLite，在 a
 | 記憶工作台 | 透過本機唯讀介面瀏覽、搜尋與閱讀完整記憶、理由及來源 |
 | 整合 | CLI、HTTP API、原始碼層級 Node.js SDK 與 agent adapter 共用核心 |
 
-核心在本地執行，只有 `better-sqlite3`、`commander`、`zod` 三個 runtime 依賴。MCP/libSQL 為選用功能，SQLite 始終是資料真相來源。需要語意索引或跨系統圖譜投射時，請見 [MCP/libSQL 指南](docs/MCP_INTEGRATION.md)。
+核心在本地執行，使用 Node 內建的 `node:sqlite`，runtime 依賴只有 `commander`、`zod` 兩個，安裝時不需要編譯任何東西。MCP/libSQL 為選用功能，SQLite 始終是資料真相來源。需要語意索引或跨系統圖譜投射時，請見 [MCP/libSQL 指南](docs/MCP_INTEGRATION.md)。
 
 ## 快速開始
 
-需要 **Node.js ≥ 18**。安裝後執行互動式 `memoria setup`（或直接傳入旗標一次完成）：
+需要 **Node.js ≥ 22.16**。安裝後執行互動式 `memoria setup`（或直接傳入旗標一次完成）：
 
 ```bash
 npm install -g @raybird.chen/memoria

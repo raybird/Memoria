@@ -4,8 +4,8 @@
 
 ## Environment
 
-- Node.js `>=18`（建議 20/22）
-- npm 安裝跨平台（Linux / macOS / Windows，`better-sqlite3` 自帶 prebuilt binaries）
+- Node.js `>=22.16`（`node:sqlite` 從這個版本起有 FTS5 與 busy timeout）
+- npm 安裝跨平台（Linux / macOS / Windows）。SQLite 用 Node 內建的 `node:sqlite`，沒有原生模組，安裝時不需要編譯工具
 - no-clone release artifact 支援 Linux/macOS 的 x64 與 arm64；installer 依目前 Node runtime 自動選擇
 - repo 開發模式需要 `pnpm`
 
@@ -205,7 +205,7 @@ $HOME/.local/share/memoria/bin/memoria setup --serve --json
 
 - `artifact not found`: 檢查 `--artifact` 路徑或 URL 是否正確
 - `curl is required`: 使用本地 tarball，或先安裝 `curl`
-- `Node.js >= 18 is required`: 升級 Node.js 後重試
+- `Node.js >= 22.16 is required (found <版本>)`: 升級 Node.js 到 22.16 以上後重試
 - `artifact missing required path`: 重新下載 tarball，確認不是 repo source archive
 
 ## Method C: Developer Setup From Repo

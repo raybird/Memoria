@@ -5,7 +5,15 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- **Breaking: Node.js 22.16 or later is required, and SQLite now comes from Node itself.** Memoria runs on Node's built-in `node:sqlite` instead of the `better-sqlite3` native addon, so installing no longer downloads a prebuilt binary or falls back to compiling one, and an install cannot break because the binary does not match the Node it runs on. 22.16 is the first release whose `node:sqlite` has FTS5 full-text search and the busy timeout. `engines.node`, `memoria preflight` and `install.sh` all enforce it; `install.sh` used to check only that `node` existed (issue-46).
+- Loading `node:sqlite` on Node 22 prints `ExperimentalWarning: SQLite is an experimental feature`. The CLI, `memoria serve` and the skill scripts drop that one warning; every other warning still reaches stderr (issue-46).
 - TypeScript unit tests now run with Node's built-in `node:test` through `tsx`: `pnpm run test:unit` runs every `tests/**/*.test.ts`, `pnpm run check` type-checks them, and the CI static job runs them. No new dependency; the existing `scripts/test-*.sh` end-to-end scripts stay as they are. The shipped CLI is unchanged.
+
+### Compatibility and upgrade
+- **Upgrade Node first.** On Node 20 or earlier, or 22 before 22.16, `npm install` warns about `engines`, `install.sh` refuses, and the CLI cannot open its database. Node 24 prints no SQLite warning at all.
+- **Existing data works unchanged.** A `sessions.db` written by an earlier release is read and written as it is, with no migration or rebuild: the file format is SQLite's, not the driver's.
+- **`skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` and `update-mcp-sync-state.mjs` no longer need `better-sqlite3` either.** They load SQLite through `scripts/sqlite.mjs` in the same directory; anything that copies those scripts elsewhere must copy that file too.
+- **Release artifacts and Docker images carry no native module.** A `node_modules/better-sqlite3` left in an old install directory is no longer used.
 
 ## [1.41.2] - 2026-11-30
 

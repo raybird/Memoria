@@ -40,7 +40,7 @@ README 保留介紹、快速開始與導覽；完整用法放在下表對應指�
 每個 issue 都適用：
 
 - **版控文件只用代稱**：本 repo 公開，issue 文件、CHANGELOG、commit 訊息提到外部專案時用代稱（如 `external-repo`）、外部分支名與 commit sha 用佔位符；量化數據可保留。本機記憶（`~/.memoria`）用真實名稱，兩層分開。
-- **不新增工具或 runtime 依賴**（linter、formatter、測試框架、套件）除非使用者要求；Node 內建的 `node:test` 不算新增；現有依賴只有 `better-sqlite3`、`commander`、`zod`。
+- **不新增工具或 runtime 依賴**（linter、formatter、測試框架、套件）除非使用者要求；Node 內建的 `node:test` 不算新增；現有 runtime 依賴只有 `commander`、`zod`，SQLite 用 Node 內建的 `node:sqlite`（issue-46）。
 - **不改 CLI 命令名**（含子命令）：它們是 agent 契約。
 - **schema 向後相容**：只加 migration，舊 DB 必須可讀。
 - **改 symbol 前跑 GitNexus impact，commit 前跑 detect_changes**（根目錄 `AGENTS.md`「GitNexus」），HIGH／CRITICAL 先告知使用者。

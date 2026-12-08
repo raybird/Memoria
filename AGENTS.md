@@ -2,7 +2,7 @@
 
 Shared guidance for coding agents operating in this repository. `CLAUDE.md` imports this file with `@AGENTS.md`; maintain common rules here and Claude-specific additions in `CLAUDE.md`.
 
-Last verified: 2026-12-04 for the CI command list against `.github/workflows/ci.yml` (issue-45 unit-test step); local UI references last checked 2026-10-26 against the issue-30 implementation.
+Last verified: 2026-12-08 for the CI command list against `.github/workflows/ci.yml` (issue-46 `min-node-smoke` on Node 22.16.0); local UI references last checked 2026-10-26 against the issue-30 implementation.
 
 ## Project Snapshot
 
@@ -10,7 +10,7 @@ Last verified: 2026-12-04 for the CI command list against `.github/workflows/ci.
 - Package manager: `pnpm` (lockfile: `pnpm-lock.yaml`).
 - Entry point: `cli` -> `src/cli.ts` via `tsx`.
 - Core domains: session import, SQLite persistence, markdown sync, compiled wiki maintenance.
-- Main runtime dependency: `better-sqlite3`.
+- SQLite: Node's built-in `node:sqlite`, reached only through `src/core/db/connection.ts` (issue-46). Runtime dependencies are `commander` and `zod`.
 - Validation library: `zod`.
 
 ## Source of Truth for Commands
@@ -23,7 +23,7 @@ If local docs disagree with CI, follow CI.
 
 ## Environment Requirements
 
-- Node.js `>=18` (CI runs Node 22).
+- Node.js `>=22.16`: the first release whose `node:sqlite` has FTS5 and the busy timeout (CI runs Node 22, and `min-node-smoke` runs 22.16.0).
 - `pnpm` available on PATH.
 - Optional but common: `MEMORIA_HOME` pointing at repo root.
 - Optional explicit path overrides:
@@ -120,7 +120,7 @@ This repo currently has explicit runtime and wiki test scripts:
 - Run non-invasive acceptance test: `bash scripts/test-repo-noninvasive.sh`
 - Unit tests: write new pure-function and module tests as `tests/**/*.test.ts` with `node:test` and `node:assert/strict`; `pnpm run test:unit` finds them, so neither CI nor this list needs a new entry. Run one file with `node --import tsx --test tests/<name>.test.ts`. `tsconfig.json` includes `tests/`, so `pnpm run check` type-checks them. No Jest/Vitest — `node:test` is built into Node. Name files `*.test.ts`: any other name is skipped without a warning, and a run that finds no test file still exits 0.
 - Keep cross-process, CLI-bundle, install and non-invasive contracts in `scripts/test-*.sh`; the existing scripts stay as they are.
-- `node --test` expands the `tests/**` glob only on Node 21+, so `test:unit` runs in the Node 22 static job, never in `node18-smoke`.
+- `node --test` expands the `tests/**` glob only on Node 21+; every supported runtime has it, and CI runs `test:unit` in the static job and in `min-node-smoke`.
 - For focused verification, run one CLI flow manually:
   - `TMP=$(mktemp -d)`
   - `MEMORIA_HOME="$TMP" ./cli init`
@@ -151,7 +151,7 @@ Run each script below with `bash scripts/<name>.sh`:
 Additional CI jobs:
 
 - npm-install (Ubuntu/macOS): `test-installer-platform`, `test-service-manager`, `test-npm-install` in that order, after install/build.
-- node18-smoke: install/check the built entrypoint and run `test-smoke` under Node 18 (the minimum supported runtime).
+- min-node-smoke: install/check the built entrypoint, then run `test:unit` and `test-smoke` under Node 22.16.0 (the minimum supported runtime).
 - release: build, `pnpm run release:package`, then `bash scripts/test-no-clone-install.sh`.
 
 ## Repository Layout

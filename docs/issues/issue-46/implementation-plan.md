@@ -299,8 +299,19 @@
 - 驗收編號：支援 SCN-003
 - 完成判準：`pnpm run release:docs-check` 通過；在常青文件中 grep `better-sqlite3`、`>=18`、`Node.js >= 18` 等字樣，只剩歷史紀錄（CHANGELOG 舊版本、issue 文件）。
 - 驗證：文件類等價證據。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08）：
+  - **修改**：
+    - `README.md`、`README.zh-TW.md`：runtime 依賴改為 `commander`、`zod`，SQLite 用內建 `node:sqlite`、安裝不需編譯；門檻 `Node.js ≥ 22.16`。
+    - `AGENTS.md`：Project Snapshot 的 SQLite 說明、Environment 的 `>=22.16`、`node --test` 的 glob 說明、CI 清單的 `min-node-smoke`，以及開頭的 Last verified 日期。
+    - `docs/INSTALL.md`：Node 門檻、跨平台安裝不需編譯工具、`install.sh` 新的拒絕訊息。
+    - `docs/agents/project.md`：現有 runtime 依賴。
+    - `docs/agents/architecture.md`：拿掉「better-sqlite3 的預設值」說法，Persistence Layout 新增連線層契約一段（只有 `connection.ts` 命名驅動、三條綁定規則、巢狀交易拋錯、延後載入與警告過濾，以及技能腳本與測試 helper 各自的那一份）。
+    - `skills/memoria-memory-sync/SKILL.md`、`deployed/DEPLOYED_SKILL.md` 的 compatibility 改為 `>=22.16`；`references/REFERENCE.md` 第 9 行改為 `node:sqlite`（issue-47 也會改這個檔的其他段落，合併時注意）。
+    - `CHANGELOG.md` `[Unreleased]`：breaking change（Node 22.16、改用 `node:sqlite`）、警告過濾，以及 Compatibility and upgrade 四點（先升級 Node、既有資料不需遷移、技能腳本需要同目錄的 `sqlite.mjs`、發行物與 Docker 不再有原生模組）。
+  - **未改**：`SPEC.md`、`docs/OPERATIONS.md`、`docs/MCP_INTEGRATION.md` 沒有相關字樣；`docs/_templates/architecture-template.md` 是範本示意值；`skills/memoria-vector/deps.mjs` 的 Node 18.18 是 issue-25 當時的量測紀錄；HANDOVER、RFC、superpowers 計畫與各 issue 文件是歷史紀錄。
+  - **完成判準**：`pnpm run release:docs-check` 通過（v1.41.2），`node scripts/check-deployed-skill-sync.mjs` 通過。在 README 兩份、`AGENTS.md`、`CLAUDE.md`、`SPEC.md`、`docs/INSTALL.md`、`OPERATIONS.md`、`MCP_INTEGRATION.md`、`API.md`、`docs/agents/*.md`、技能的 SKILL／references／deployed／resources 文件、`Dockerfile`、`ci.yml` 中 grep `better-sqlite3`、`>= 18`、`≥ 18`、`Node.js 18`、`Node 18`、`node18`：0 筆。CHANGELOG 只有 `[Unreleased]` 說明本次變更的 3 處與舊版本紀錄。
+  - **已知限制**：CLI 本身沒有在啟動時檢查 Node 版本。在 22.16 之前的版本直接執行，錯誤會發生在開啟資料庫時，訊息不會指出版本門檻；門檻由 `engines`、`preflight` 與 `install.sh` 把關。
 
 ## 使用方式對照
 

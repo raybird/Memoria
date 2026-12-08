@@ -6,7 +6,7 @@ This reference supports `SKILL.md` for deeper implementation details.
 
 - Runtime: TypeScript CLI (`src/cli.ts`)
 - Package manager: `pnpm`
-- DB: SQLite via `better-sqlite3`
+- DB: SQLite via Node's built-in `node:sqlite`
 - Validation: `zod`
 - Canonical CI: `.github/workflows/ci.yml`
 

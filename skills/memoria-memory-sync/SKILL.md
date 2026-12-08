@@ -2,7 +2,7 @@
 name: memoria-memory-sync
 description: Initialize, sync, and inspect Memoria persistent memory data from exported AI session JSON files or imported text sources. Use when the user wants cross-session memory persistence, compiled wiki outputs, governance checks, or optional MCP/libSQL memory evolution.
 license: MIT
-compatibility: Designed for filesystem-based coding agents with bash access. Requires Node.js >=18 and pnpm.
+compatibility: Designed for filesystem-based coding agents with bash access. Requires Node.js >=22.16 and pnpm.
 metadata:
   owner: raybird
   version: "1.0"
