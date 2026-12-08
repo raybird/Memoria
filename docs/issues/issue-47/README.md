@@ -21,6 +21,10 @@
 - 不改任何程式、CLI 行為或測試腳本。
 - 不改 `## Complementary Strategy` 裡 MCP bridge 的契約說明（payload、request bundle、`MEMORIA_MCP_*` 環境變數），只補語意召回的那一段。
 
+## 現況
+
+**現行 review**: review-3f7ce31.md
+
 ## 涉及檔案
 - `skills/memoria-memory-sync/references/REFERENCE.md` - `## CI Parity Checklist` 與 `## Single-Test Focus` 收成指向 GitHub 上 `AGENTS.md` 的說明；修正 recall 模式、`## Data Model Notes`、`## Optional MCP/libSQL Integration Pattern` 與增強流程的過時處
 
