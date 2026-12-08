@@ -290,8 +290,16 @@
   - 兩支技能腳本產出 payload、推進游標，stderr 不含 SQLite 警告。
   - `dist/cli.mjs` 與獨立發布包 grep 不到 `better-sqlite3`。
 - 驗證：安裝層外部行為證據；先確認環境確實沒有工具鏈（反向自檢），避免在有工具鏈的環境誤判通過。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08）：
+  - **安裝腳本**：在目前 HEAD 重跑 `scripts/test-npm-install.sh`、`pnpm run release:package` 後的 `scripts/test-no-clone-install.sh`，兩支 exit 0，輸出沒有 SQLite 警告。CI 的 `npm install (ubuntu-latest)`、`npm install (macos-latest)`、`Package + no-clone install` 也通過（Task 3.6）。
+  - **無工具鏈環境**：`bash docs/issues/issue-46/probe/no-toolchain-install.sh`（可重跑，需要 docker 與 npm 網路）。
+    - 主機端：build 後產出 `npm pack` 套件與 no-clone 發布包；`dist/cli.mjs` 不含 `better-sqlite3`；兩個套件解開後沒有 `node_modules/better-sqlite3`，`*.mjs`、`*.js`、`*.cjs`、`package.json` 也沒有任何一個提到它（README、CHANGELOG 刻意說明這次變更，不列入）。
+    - 容器 `node:22-slim`（Node 22.23.5）：先確認 `gcc`、`g++`、`cc`、`make`、`python3`、`python` 都不存在。
+    - npm 路線：`npm install -g` 套件後跑 init、sync 範例、remember、recall（有命中）、`brief --global --stdout`、`verify`（ok），再以安裝目錄裡的兩支技能腳本產出 payload（有 entities）、推進游標（`memory_sync_state` 等於 `cursor_after`）；所有命令的 stderr 不含 SQLite 警告，安裝目錄沒有 `better-sqlite3`。
+    - no-clone 路線：以發布包自帶的 `install.sh --artifact` 安裝，同一組檢查全部通過。
+    - 結果：`PASS`。
+  - **反向自檢**：同一段工具鏈偵測在主機上執行，偵測到 `gcc`、`g++`、`cc`、`make`、`python3`、`python`，證明偵測本身有效，容器內「都不存在」不是誤判。
 
 ### Task 4.2 — 常青文件與 CHANGELOG
 - 產出與範圍：

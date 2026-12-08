@@ -107,7 +107,7 @@ Feature: 以 Node 原生 node:sqlite 取代 better-sqlite3 並維持完整契約
 1. ✅ **Phase 1（首要風險驗證）：`node:sqlite` 契約探測與 Go／Hold**（Task 1.1～1.3，對應 SCN-001）
 2. ✅ **Phase 2：收斂 `src/core/db/` 連線與交易薄層，行為不變**（Task 2.1～2.2，支援 SCN-002）
 3. ✅ **Phase 3：切換至 `node:sqlite`、移除依賴、遷移腳本**（Task 3.1～3.6，對應 SCN-002、SCN-004）
-4. 📝 **Phase 4：無編譯工具鏈安裝驗證與常青文件同步**（Task 4.1～4.2，對應 SCN-003）
+4. ✅ **Phase 4：無編譯工具鏈安裝驗證與常青文件同步**（Task 4.1～4.2，對應 SCN-003）
 
 Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementation-plan.md)。
 
@@ -150,6 +150,7 @@ Task 的範圍、相依與完成判準見 [implementation-plan.md](./implementat
 | 2026-12-08 | Task 3.6 本機部分完成：1.41.2 寫入的資料庫由新版直接讀寫，verify 通過、stats／recall／brief 一致；本機全量回歸 37 項全綠；待推送後的 GitHub Actions |
 | 2026-12-08 | 推送分支並開草稿 PR #2，只用來觸發 CI（CI 只在 main 與 PR 上跑，使用者選擇此方式）；Task 4.2 完成：常青文件與 CHANGELOG 同步 Node 22.16 與 `node:sqlite` |
 | 2026-12-08 | Task 3.6 完成：PR #2 的 CI run 47985729364 全部 job 綠（http-mcp 的已知向量 ingest 偶發失敗重跑後通過），Phase 3 結束 |
+| 2026-12-08 | Task 4.1 完成：沒有編譯工具鏈的 `node:22-slim` 容器內，npm 與 no-clone 兩條路線都能安裝、smoke 通過，技能腳本產出 payload 並推進游標，stderr 不含 SQLite 警告；Phase 4 結束，13 個 Task 全部完成 |
 
 ---
 **建立日期**: 2026-12-04  
