@@ -35,11 +35,11 @@
 
 ## 現況
 
-**現行 review**: review-e5ac894.md
+**現行 review**: review-af3f71d.md
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| 草稿 PR #3 的 CI（只用來跑 CI，不從 PR 合併） | `gh run list --branch issue-48-vector-exact-scan -L 1 --json headSha,conclusion` | head e5ac894，run 48033892960 全綠（8ebf411 的 run 48029401630 另讓 http-mcp 重複 10 次，全部通過） | 2026-12-08 |
+| 草稿 PR #3 的 CI（只用來跑 CI，不從 PR 合併） | `gh run list --branch issue-48-vector-exact-scan -L 1 --json headSha,conclusion` | head af3f71d，run 48061442436 全綠（8ebf411 的 run 48029401630 另讓 http-mcp 重複 10 次，全部通過） | 2026-12-08 |
 
 ## 涉及檔案
 
@@ -135,6 +135,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | 2026-12-08 | 規格修訂：CI 重現 ingest 期間的失敗並查明根因，TBD-2 定案向量庫改 WAL，新增並核准 SCN-005，概述「不做」改寫；舊核准基線 49e62d9 |
 | 2026-12-08 | 獨立審查 review-e5ac894.md：PASS（無 MUST FIX；建議 S-1、S-2、N-1～N-4 待決定） |
 | 2026-12-08 | 審查建議全部照建議修正（TBD-3），待增量覆審 |
+| 2026-12-08 | 增量覆審 review-af3f71d.md：PASS（無 MUST FIX、SHOULD FIX；建議 N-5、N-6 待決定） |
 
 ---
 **建立日期**: 2026-12-08  
