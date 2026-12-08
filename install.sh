@@ -184,7 +184,16 @@ while [ "$#" -gt 0 ]; do
 done
 
 if ! has_cmd node; then
-  fail "Node.js >= 18 is required"
+  fail "Node.js >= 22.16 is required"
+fi
+
+# Memoria runs on node:sqlite, which has FTS5 and the busy timeout option from Node 22.16.
+NODE_VERSION="$(node -p 'process.versions.node')"
+NODE_MAJOR="${NODE_VERSION%%.*}"
+NODE_MINOR="${NODE_VERSION#*.}"
+NODE_MINOR="${NODE_MINOR%%.*}"
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 16 ]; }; then
+  fail "Node.js >= 22.16 is required (found $NODE_VERSION)"
 fi
 
 if ! has_cmd tar; then

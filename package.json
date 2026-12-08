@@ -58,23 +58,20 @@
     "release:publish": "bash scripts/release.sh publish"
   },
   "dependencies": {
-    "better-sqlite3": "^11.8.1",
     "commander": "^14.0.1",
     "zod": "^4.1.5"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.3.0",
     "esbuild": "^0.25.10",
     "tsx": "^4.20.4",
     "typescript": "^5.9.2"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.16"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "better-sqlite3",
       "esbuild"
     ]
   }

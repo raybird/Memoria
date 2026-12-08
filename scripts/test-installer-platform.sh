@@ -49,4 +49,34 @@ fi
 echo "[installer-platform] help works without resolving an artifact"
 bash "$INSTALLER" --help >/dev/null
 
+# issue-46: Memoria runs on node:sqlite, usable from Node 22.16 (FTS5, busy timeout). A fake `node`
+# first on PATH reports the version under test and hands every other call to the real one.
+echo "[installer-platform] enforce the Node 22.16 floor"
+FAKE_NODE_DIR="$(mktemp -d)"
+trap 'rm -rf "$FAKE_NODE_DIR"' EXIT
+REAL_NODE="$(command -v node)"
+cat > "$FAKE_NODE_DIR/node" <<SH
+#!/usr/bin/env bash
+case "\$*" in
+  *process.versions.node*) echo "\$FAKE_NODE_VERSION" ;;
+  *) exec "$REAL_NODE" "\$@" ;;
+esac
+SH
+chmod +x "$FAKE_NODE_DIR/node"
+for rejected in 20.19.0 22.15.1; do
+  if OUT="$(FAKE_NODE_VERSION="$rejected" PATH="$FAKE_NODE_DIR:$PATH" bash "$INSTALLER" --version "$VERSION" --print-release-url 2>&1)"; then
+    echo "Node $rejected should be rejected, installer printed: $OUT"
+    exit 1
+  fi
+  printf '%s\n' "$OUT" | grep -q "Node.js >= 22.16 is required (found $rejected)" || {
+    echo "Rejection for Node $rejected should name the floor and the version found, got: $OUT"
+    exit 1
+  }
+done
+ACCEPTED_URL="$(FAKE_NODE_VERSION=22.16.0 PATH="$FAKE_NODE_DIR:$PATH" bash "$INSTALLER" --version "$VERSION" --print-release-url)"
+[ "$ACCEPTED_URL" = "$EXPECTED_AUTO" ] || {
+  echo "Node 22.16.0 should be accepted: expected $EXPECTED_AUTO, got $ACCEPTED_URL"
+  exit 1
+}
+
 echo "[installer-platform] ok"

@@ -15,7 +15,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
-  target: 'node18',
+  target: 'node22',
   // Bake the package.json version into the bundle so the CLI has a single source of truth.
   define: { __MEMORIA_VERSION__: JSON.stringify(pkg.version), __MEMORIA_UI_JS__: JSON.stringify(uiScript), __MEMORIA_UI_CSS__: JSON.stringify(uiCss) },
   banner: {

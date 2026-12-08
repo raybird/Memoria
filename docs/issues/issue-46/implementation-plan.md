@@ -235,8 +235,22 @@
   - `pnpm install --frozen-lockfile`、`pnpm run check`、`pnpm run build`、`pnpm run release:package` 通過。
   - 打包內容與 `node_modules` 不含 `better-sqlite3`。
 - 驗證：版本檢查用 `tests/` 單元測試；打包用腳本檢查與 tar 清單。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08，本機 Node 22.20.0，最低版本以下載的 Node 22.16.0 執行）：
+  - **依賴**：`package.json` 移除 `better-sqlite3`、`@types/better-sqlite3`，`pnpm.onlyBuiltDependencies` 只剩 `esbuild`，`engines.node` 改為 `>=22.16`。`pnpm install` 後 `pnpm-lock.yaml` 只有刪除（281 行，better-sqlite3 與其原生編譯相關依賴），`node_modules` 不再有 `better-sqlite3`。
+  - **preflight 先紅後綠**：版本判斷抽成純函式 `nodeVersionCheck(version)`（行為不變的抽取先做），新增 `tests/preflight.test.ts` 4 項。
+    - 舊門檻（major ≥ 18）下 3 項失敗：`20.19.0`、`22.15.1`、`22.5.0` 都判 pass，fix 訊息沒有 22.16。
+    - 改成「major > 22，或 22 且 minor ≥ 16」後 4 項全綠：`22.16.0`、`22.20.0`、`23.0.0`、`24.23.0` 判 pass，fix 訊息為 `Install Node.js >= 22.16 …`。
+    - 影響分析：`runPreflight` 為 LOW。
+  - **install.sh 先紅後綠**：原本只檢查有沒有 `node`，Node 20 也會往下執行。`scripts/test-installer-platform.sh` 新增一段，以排在 PATH 最前面的假 `node`（只在查詢 `process.versions.node` 時回報指定版本，其他呼叫交給真的 node）測三種版本。
+    - 紅燈：`Node 20.19.0 should be rejected, installer printed: https://github.com/raybird/Memoria/releases/download/v1.41.2/memoria-linux-x64-v1.41.2.tar.gz`。
+    - 綠燈：`install.sh` 新增版本檢查後，20.19.0、22.15.1 失敗並輸出 `Node.js >= 22.16 is required (found <版本>)`，22.16.0 照常印出下載網址。沒有 node 時的訊息也改為 22.16。`bash -n install.sh` 通過。
+  - **打包**：`scripts/package-release-artifacts.sh` 把「必須有 `node_modules/better-sqlite3`」改成「不得有」，版面說明拿掉那一行。`pnpm run release:package` 通過（含 `check-delivery-parity.mjs`），`tar -tzf` 的清單中 `better-sqlite3` 出現 0 次，`node_modules` 只剩 `commander`、`zod` 與 pnpm 的中繼檔。
+    - stage 目錄的 `pnpm install --prod` 原本是為了帶入原生的 better-sqlite3；commander、zod 早已打包進 `dist/cli.mjs`，這一步現在多餘，但拿掉超出本 Task 範圍，維持不動。
+  - **Dockerfile**：基底是 `node:22-slim`（浮動標籤，已是 22.16 之後的版本），本來就沒有安裝編譯工具，原生模組靠預編譯檔；移除依賴後沒有需要刪的步驟，未修改。
+  - **CI**：`node18-smoke` 改為 `min-node-smoke`（Node 22.16.0），並在 smoke 前加跑 `pnpm run test:unit`，讓綁定語意、交易與版本門檻的單元測試也在最低版本驗證。`scripts/build.mjs` 的 esbuild `target` 由 `node18` 改為 `node22`。
+  - **完成判準**：`pnpm install --frozen-lockfile`、`pnpm run check`、`pnpm run build`（`node dist/cli.mjs --help` 正常）、`pnpm run release:package` 通過；`pnpm run test:unit` 28 項全綠。
+  - **最低版本 smoke 本機模擬**：以 Node 22.16.0 執行 `pnpm run test:unit` 28 項全綠、`bash scripts/test-smoke.sh` 通過。22.16 會印 SQLite 警告，smoke 的過濾檢查有實際執行（沒有走跳過分支），輸出中沒有 SQLite 警告。
 
 ### Task 3.6 — 全量回歸與既有資料庫相容
 - 產出與範圍：用 v1.41.2 的 CLI（better-sqlite3）建立含資料的 `sessions.db`，再用新版讀取、寫入並執行 `verify`；跑 CI 全部測試組。

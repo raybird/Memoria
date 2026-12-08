@@ -5,20 +5,26 @@ import type { RuntimeLayout } from './runtime.js'
 
 export type PreflightCheck = { id: string; status: 'pass' | 'fail'; detail: string; fix?: string }
 
+/** Whether `version` (as in `process.versions.node`) meets the supported floor: 22.16, the first
+ *  release whose node:sqlite has FTS5 and the busy timeout option (issue-46). */
+export function nodeVersionCheck(version: string): PreflightCheck {
+    const [major = 0, minor = 0] = version.split('.').map(Number)
+    const ok = major > 22 || (major === 22 && minor >= 16)
+    return {
+        id: 'node_version',
+        status: ok ? 'pass' : 'fail',
+        detail: `v${version}`,
+        fix: ok ? undefined : 'Install Node.js >= 22.16 via nvm/fnm: https://github.com/nvm-sh/nvm'
+    }
+}
+
 export async function runPreflight(
     memoriaHome: string,
     layout: RuntimeLayout
 ): Promise<{ ok: boolean; checks: PreflightCheck[] }> {
     const checks: PreflightCheck[] = []
 
-    const nodeVer = process.versions.node
-    const [major] = nodeVer.split('.').map(Number)
-    checks.push({
-        id: 'node_version',
-        status: major >= 18 ? 'pass' : 'fail',
-        detail: `v${nodeVer}`,
-        fix: major < 18 ? 'Install Node.js >= 18 via nvm/fnm: https://github.com/nvm-sh/nvm' : undefined
-    })
+    checks.push(nodeVersionCheck(process.versions.node))
 
     if (layout.canSelfInstallDeps) {
         try {

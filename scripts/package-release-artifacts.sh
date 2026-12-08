@@ -114,13 +114,19 @@ for required_entry in \
   "$ARTIFACT_BASENAME/bin/memoria" \
   "$ARTIFACT_BASENAME/lib/cli.mjs" \
   "$ARTIFACT_BASENAME/install.sh" \
-  "$ARTIFACT_BASENAME/package.json" \
-  "$ARTIFACT_BASENAME/node_modules/better-sqlite3"; do
+  "$ARTIFACT_BASENAME/package.json"; do
   if ! grep -Fxq "$required_entry" < <(tar -tf "$ARTIFACT_PATH"); then
     echo "missing required artifact entry: $required_entry" >&2
     exit 1
   fi
 done
+
+# SQLite comes from Node itself since issue-46: a better-sqlite3 here would be a stale native addon
+# built for whichever Node packaged the release.
+if tar -tf "$ARTIFACT_PATH" | grep -q "^$ARTIFACT_BASENAME/node_modules/better-sqlite3"; then
+  echo "release artifact must not bundle node_modules/better-sqlite3" >&2
+  exit 1
+fi
 
 # The helper's own dependencies stay opt-in — shipping them would add ~850MB to every artifact.
 if tar -tf "$ARTIFACT_PATH" | grep -q "^$ARTIFACT_BASENAME/skills/memoria-vector/node_modules/"; then
@@ -148,4 +154,3 @@ echo "  $ARTIFACT_BASENAME/skills/memoria-vector/vector-recall.mjs"
 echo "  $ARTIFACT_BASENAME/skills/memoria-vector/embed.mjs"
 echo "  $ARTIFACT_BASENAME/install.sh"
 echo "  $ARTIFACT_BASENAME/package.json"
-echo "  $ARTIFACT_BASENAME/node_modules/better-sqlite3"
