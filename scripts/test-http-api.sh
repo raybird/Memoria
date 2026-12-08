@@ -178,7 +178,7 @@ RID2=$(curl -sf -X POST "$SERVER_URL/v1/recall" -H 'Content-Type: application/js
 [ -n "$RID2" ] || { echo "  ✗ no recall_id for phase-3 attribution"; exit 1; }
 curl -sf -X POST "$SERVER_URL/v1/recall/$RID2/outcome" -H 'Content-Type: application/json' -d "{\"signal\":\"reuse\",\"utility_score\":0.4,\"hits\":[{\"id\":\"$SID\",\"utility_score\":0.4}]}" >/dev/null
 node -e "
-const D=require('$ROOT_DIR/node_modules/better-sqlite3'); const db=new D('$TMP_DIR/home/.memory/sessions.db',{readonly:true});
+const D=require('$ROOT_DIR/scripts/lib/sqlite.cjs'); const db=new D('$TMP_DIR/home/.memory/sessions.db',{readonly:true});
 const row=db.prepare('SELECT observations, utility_sum FROM memory_utility WHERE ref_id = ?').get('$SID');
 db.close();
 if(!row||row.observations<1) throw new Error('memory_utility not accrued for $SID: '+JSON.stringify(row));
@@ -190,7 +190,7 @@ RID3=$(curl -sf -X POST "$SERVER_URL/v1/recall" -H 'Content-Type: application/js
 OUT3=$(curl -sf -X POST "$SERVER_URL/v1/recall/$RID3/outcome" -H 'Content-Type: application/json' -d "{\"signal\":\"explicit\",\"used\":true,\"hits\":[{\"id\":\"$SID\",\"utility_score\":1}]}")
 node -e "const d=JSON.parse(process.argv[1]); if(!d.ok||d.data.updated!==true) throw new Error('explicit outcome not applied: '+process.argv[1])" "$OUT3"
 node -e "
-const D=require('$ROOT_DIR/node_modules/better-sqlite3'); const db=new D('$TMP_DIR/home/.memory/sessions.db',{readonly:true});
+const D=require('$ROOT_DIR/scripts/lib/sqlite.cjs'); const db=new D('$TMP_DIR/home/.memory/sessions.db',{readonly:true});
 const mu=db.prepare('SELECT observations, utility_sum, explicit_observations, explicit_sum FROM memory_utility WHERE ref_id = ?').get('$SID');
 const tel=db.prepare('SELECT outcome_kind FROM recall_telemetry WHERE id = ?').get('$RID3');
 db.close();

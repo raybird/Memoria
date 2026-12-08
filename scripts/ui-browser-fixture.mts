@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
-import Database from 'better-sqlite3'
+import Database from './lib/sqlite.cjs'
 import { MemoriaCore, resolveMemoriaPaths, closeAllConnections } from '../src/core/index.js'
 import { createUiRouter } from '../src/ui/router.js'
 
@@ -23,7 +23,7 @@ await core.markMemory('qa-skill',{retention:'durable'})
 const db=new Database(core.paths.dbPath)
 db.prepare("INSERT INTO repositories(id,name,fingerprint,default_branch,status) VALUES('qa-repo','Memoria','qa-fingerprint','main','active')").run()
 const insert=db.prepare('INSERT INTO events(id,session_id,timestamp,event_type,content,metadata) VALUES(?,?,?,?,?,?)')
-db.transaction(()=>{for(let n=0;n<105;n++)insert.run(`page-${String(n).padStart(3,'0')}`,'product-session','2026-10-01T00:00:00.000Z','DecisionMade',JSON.stringify({decision:`分頁範例 ${n}`,rationale:'穩定排序與返回位置驗證'}),'{}')})()
+db.exec('BEGIN');for(let n=0;n<105;n++)insert.run(`page-${String(n).padStart(3,'0')}`,'product-session','2026-10-01T00:00:00.000Z','DecisionMade',JSON.stringify({decision:`分頁範例 ${n}`,rationale:'穩定排序與返回位置驗證'}),'{}');db.exec('COMMIT')
 db.close()
 const search=core.searchMemories.bind(core)
 core.searchMemories=async input=>{if(input.query==='慢速')await new Promise(r=>setTimeout(r,5000));return search(input)}

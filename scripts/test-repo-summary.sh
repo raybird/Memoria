@@ -27,10 +27,10 @@ json_get() {
 }
 db_get() {
     (cd "$ROOT_DIR" && node -e "
-      const Database = require('better-sqlite3');
+      const Database = require('$ROOT_DIR/scripts/lib/sqlite.cjs');
       const db = new Database(process.argv[2], { readonly: true });
-      const row = db.prepare(process.argv[1]).raw().get();
-      process.stdout.write(String(row === undefined ? '' : row[0]));
+      const row = db.prepare(process.argv[1]).get();
+      process.stdout.write(String(row === undefined ? '' : Object.values(row)[0]));
     " "$1" "$DB_PATH")
 }
 assert_eq() {

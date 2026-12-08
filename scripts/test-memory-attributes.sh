@@ -41,7 +41,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_DIR="$(mktemp -d)"
-BSQ="$ROOT_DIR/node_modules/better-sqlite3"
+BSQ="$ROOT_DIR/scripts/lib/sqlite.cjs"
 CLI="$ROOT_DIR/cli"
 MEMORIA_HOME=""
 DB=""

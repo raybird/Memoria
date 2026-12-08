@@ -14,7 +14,7 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 export MEMORIA_HOME="$TMP_DIR"
 DB="$TMP_DIR/.memory/sessions.db"
-BSQ="$ROOT_DIR/node_modules/better-sqlite3"
+BSQ="$ROOT_DIR/scripts/lib/sqlite.cjs"
 
 echo "[migrations] init + sync (populate data, apply all migrations)"
 "$ROOT_DIR/cli" init >/dev/null

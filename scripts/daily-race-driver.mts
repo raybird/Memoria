@@ -10,7 +10,7 @@ import { fork } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import Database from 'better-sqlite3'
+import Database from './lib/sqlite.cjs'
 import { syncDailyNote } from '../src/core/db/sync.js'
 
 const [home, roundsArg, role, sessionId] = process.argv.slice(2)

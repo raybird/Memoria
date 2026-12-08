@@ -211,7 +211,7 @@ mkdir -p "$H_POP" "$XDG_POP"
 (cd "$OTHER_CWD" && HOME="$H_POP" XDG_CONFIG_HOME="$XDG_POP" "$CLI" remember "採用原生 install.json 保存設定以支援跨程序讀取" --project memoria --rationale "不依賴 shell export" >/dev/null)
 # Advance the default mcp-memory-libsql cursor far into the future to prove setup's full ingest is not masked by it!
 node -e '
-const Database = require("better-sqlite3");
+const Database = require("'"$ROOT_DIR"'/scripts/lib/sqlite.cjs");
 const db = new Database(process.argv[1]);
 db.prepare("INSERT OR REPLACE INTO memory_sync_state (target, cursor_updated_at, updated_at) VALUES (?, ?, ?)").run("mcp-memory-libsql", "2099-12-31T23:59:59.000Z", "2099-12-31T23:59:59.000Z");
 db.close();
@@ -345,7 +345,7 @@ mkdir -p "$PROJ_VEC_B"
 
 # Count rows in POP_ROOT's vectors.db before setting up PROJ_VEC_B
 POP_VEC_COUNT_BEFORE=$(node -e '
-const Database = require("better-sqlite3");
+const Database = require("'"$ROOT_DIR"'/scripts/lib/sqlite.cjs");
 const db = new Database(process.argv[1], { readonly: true });
 console.log(db.prepare("SELECT COUNT(*) AS c FROM memoria_vectors").get().c);
 db.close();
@@ -355,7 +355,7 @@ db.close();
 [ -f "$PROJ_VEC_B/.memory/vectors.db" ] || { echo "  ✗ MUST FIX #1: $PROJ_VEC_B/.memory/vectors.db was not created (polluted global vectors.db instead!)"; exit 1; }
 
 POP_VEC_COUNT_AFTER=$(node -e '
-const Database = require("better-sqlite3");
+const Database = require("'"$ROOT_DIR"'/scripts/lib/sqlite.cjs");
 const db = new Database(process.argv[1], { readonly: true });
 console.log(db.prepare("SELECT COUNT(*) AS c FROM memoria_vectors").get().c);
 db.close();

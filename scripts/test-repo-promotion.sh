@@ -34,14 +34,14 @@ json_get() {
 }
 db_get() {
     (cd "$ROOT_DIR" && node -e "
-      const Database = require('better-sqlite3');
+      const Database = require('$ROOT_DIR/scripts/lib/sqlite.cjs');
       const db = new Database(process.argv[2], { readonly: true });
-      const row = db.prepare(process.argv[1]).raw().get();
-      process.stdout.write(String(row === undefined ? '' : row[0]));
+      const row = db.prepare(process.argv[1]).get();
+      process.stdout.write(String(row === undefined ? '' : Object.values(row)[0]));
     " "$1" "$DB_PATH")
 }
 db_run() { # $1 = SQL statement (write)
-    (cd "$ROOT_DIR" && node -e "new (require('better-sqlite3'))(process.argv[2]).prepare(process.argv[1]).run()" "$1" "$DB_PATH")
+    (cd "$ROOT_DIR" && node -e "new (require('$ROOT_DIR/scripts/lib/sqlite.cjs'))(process.argv[2]).prepare(process.argv[1]).run()" "$1" "$DB_PATH")
 }
 assert_eq() {
     if [ "$2" != "$3" ]; then echo "  ✗ $1: expected '$3', got '$2'"; exit 1; fi
@@ -346,7 +346,7 @@ assert_eq "AC-1 premise: nothing promoted for the failed summary" "$(db_get "SEL
 # STUCK_ID is tried before FAIL_ID, so FAIL_ID is promoted only if sync goes on past a failure.
 FAIL_RANGE=$(db_get "SELECT summary_range_id FROM git_summaries WHERE id = '$FAIL_ID'")
 (cd "$ROOT_DIR" && node -e "
-const db = new (require('better-sqlite3'))(process.argv[1]);
+const db = new (require('$ROOT_DIR/scripts/lib/sqlite.cjs'))(process.argv[1]);
 const ins = db.prepare(\"INSERT INTO git_summaries (id, repository_id, summary_range_id, summary_type, title, summary, key_changes_json, decisions_json, known_limitations_json, risks_json, affected_domains_json, importance, confidence, generator, generator_version, prompt_version, status, created_at, updated_at) VALUES (?, ?, ?, 'commit_range', 'pad', 'pad', '[]', '[]', '[]', '[]', '[]', 0.1, 0.5, 'agent', 'test', ?, 'enriched', ?, ?)\");
 const base = Date.now() + 60000;
 for (let i = 0; i < 50; i++) { const t = new Date(base + i * 1000).toISOString(); ins.run('sum_pad41_' + i, process.argv[2], process.argv[3], 'pad-' + i, t, t); }

@@ -72,7 +72,7 @@ echo "  Stop hook wrote events ($BEFORE -> $AFTER)"
 
 echo "[codex] Stop turn carries the user prompt buffered by UserPromptSubmit"
 node -e "
-const D = require('$ROOT_DIR/node_modules/better-sqlite3');
+const D = require('$ROOT_DIR/scripts/lib/sqlite.cjs');
 const db = new D('$TMP_DIR/home/.memory/sessions.db', { readonly: true });
 const row = db.prepare(\"SELECT content FROM events WHERE event_type='ConversationTurn' ORDER BY timestamp DESC LIMIT 1\").get();
 db.close();

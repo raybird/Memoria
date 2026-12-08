@@ -44,8 +44,8 @@ cat > "$GUARDRAIL_FILE" <<'JSON'
 }
 JSON
 MEMORIA_HOME="$TMP_MEMORIA_HOME" "$ROOT_DIR/cli" sync "$GUARDRAIL_FILE" >/dev/null
-node - <<'NODE' "$TMP_MEMORIA_HOME/.memory/sessions.db"
-const Database = require('better-sqlite3')
+node - <<'NODE' "$TMP_MEMORIA_HOME/.memory/sessions.db" "$ROOT_DIR"
+const Database = require(process.argv[3] + '/scripts/lib/sqlite.cjs')
 const db = new Database(process.argv[2], { readonly: true })
 const session = db.prepare('SELECT event_count, summary FROM sessions WHERE id = ?').get('session_guardrail_001')
 if (!session) throw new Error('guardrail session missing')
@@ -209,7 +209,7 @@ HITS_ONCE=$(MEMORIA_HOME="$TMP_MEMORIA_HOME" node "$ROOT_DIR/dist/cli.mjs" recal
 MEMORIA_HOME="$TMP_MEMORIA_HOME" node "$ROOT_DIR/dist/cli.mjs" sync "$ROOT_DIR/examples/session.sample.json" >/dev/null
 HITS_TWICE=$(MEMORIA_HOME="$TMP_MEMORIA_HOME" node "$ROOT_DIR/dist/cli.mjs" recall "TypeScript CLI migration" --json 2>/dev/null | node -pe "JSON.parse(require('fs').readFileSync(0,'utf8')).data.length")
 node -e "
-const D = require('$ROOT_DIR/node_modules/better-sqlite3');
+const D = require('$ROOT_DIR/scripts/lib/sqlite.cjs');
 const db = new D('$TMP_MEMORIA_HOME/.memory/sessions.db', { readonly: true });
 const dupes = db.prepare('SELECT count(*) c FROM (SELECT kind, ref_id FROM recall_fts GROUP BY kind, ref_id HAVING count(*) > 1)').get().c;
 db.close();

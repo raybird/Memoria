@@ -18,7 +18,7 @@ TMP_DIR="$(mktemp -d)"
 PORT=$((20000 + RANDOM % 10000))
 URL="http://localhost:${PORT}"
 SERVER_PID=""
-BSQ="$ROOT_DIR/node_modules/better-sqlite3"
+BSQ="$ROOT_DIR/scripts/lib/sqlite.cjs"
 DB="$TMP_DIR/home/.memory/sessions.db"
 
 cleanup() { [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP_DIR"; }

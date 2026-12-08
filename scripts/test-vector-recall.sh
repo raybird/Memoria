@@ -647,7 +647,7 @@ EXPORTS_BEFORE=$(find "$TMP_DIR/home" -path '*exports*' -type f 2>/dev/null | wc
 # 審查 d22e5cb S-1：run-sync-with-enhancement.sh 會在 MCP ingest 成功後推進 memory_sync_state 的游標，向量庫卻可能
 # 沒跟上。產生器只取游標之後的節點，所以照修法跑會 rc=0、embedded=0、missing 不變。這裡先放一個未來的游標。
 node -e "
-const db=new (require('better-sqlite3'))(process.argv[1]);
+const db=new (require('$ROOT_DIR/scripts/lib/sqlite.cjs'))(process.argv[1]);
 db.prepare('INSERT OR REPLACE INTO memory_sync_state (target, cursor_updated_at, updated_at) VALUES (?, ?, ?)').run('mcp-memory-libsql','2999-01-01T00:00:00.000Z',new Date().toISOString());
 db.close();
 " "$TMP_DIR/home/.memory/sessions.db"

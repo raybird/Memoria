@@ -60,7 +60,7 @@ process.stdout.write(String(r?.data?.events ?? 0));
 }
 last_turn() {
     node -e "
-const D = require('$ROOT_DIR/node_modules/better-sqlite3');
+const D = require('$ROOT_DIR/scripts/lib/sqlite.cjs');
 const db = new D('$TMP_DIR/home/.memory/sessions.db', { readonly: true });
 const row = db.prepare(\"SELECT content FROM events WHERE event_type='ConversationTurn' ORDER BY timestamp DESC, rowid DESC LIMIT 1\").get();
 db.close();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir, hostname } from 'node:os'
 import { join } from 'node:path'
-import Database from 'better-sqlite3'
+import Database from './lib/sqlite.cjs'
 import { MemoriaCore, resolveMemoriaPaths, closeAllConnections, importSession, upsertMemoryAttributes } from '../src/core/index.js'
 import { hitText } from '../src/ui/format.js'
 
@@ -98,7 +98,7 @@ try {
     // SCN-003/012: independent fixed fixture, same timestamps and long rationale.
     const bulk = new Database(core.paths.dbPath)
     const insert = bulk.prepare('INSERT INTO events(id,session_id,timestamp,event_type,content,metadata) VALUES(?,?,?,?,?,?)')
-    bulk.transaction(()=>{for(let n=0;n<10000;n++)insert.run(`bulk-${String(n).padStart(5,'0')}`,'sample',time,n%2?'SkillLearned':'DecisionMade',JSON.stringify(n%2?{skill_name:`Skill ${n}`,pattern:'p'.repeat(n===1?100000:60)}:{decision:`Decision ${n}`,rationale:'r'.repeat(n===0?100000:60)}),'{}')})()
+    bulk.exec('BEGIN');for(let n=0;n<10000;n++)insert.run(`bulk-${String(n).padStart(5,'0')}`,'sample',time,n%2?'SkillLearned':'DecisionMade',JSON.stringify(n%2?{skill_name:`Skill ${n}`,pattern:'p'.repeat(n===1?100000:60)}:{decision:`Decision ${n}`,rationale:'r'.repeat(n===0?100000:60)}),'{}');bulk.exec('COMMIT')
     bulk.close()
     const first = (await core.listMemories({type:'decision',page_size:50})).data!
     const second = (await core.listMemories({type:'decision',page_size:50,page:2})).data!

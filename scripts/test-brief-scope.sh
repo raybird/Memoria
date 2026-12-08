@@ -27,7 +27,7 @@ CLI="$ROOT_DIR/cli"
 field() { node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{const j=JSON.parse(d);console.log(eval("j"+process.argv[1]))})' "$1"; }
 MEMORIA_HOME=""
 DB=""
-BSQ="$ROOT_DIR/node_modules/better-sqlite3"
+BSQ="$ROOT_DIR/scripts/lib/sqlite.cjs"
 
 sql() { node -e "const D=require('$BSQ');const db=new D('$DB');db.prepare(process.argv[1]).run()" "$1"; }
 section() { awk -v h="$1" 'index($0,h)==1{f=1;next} /^## /{f=0} f' "$2"; }

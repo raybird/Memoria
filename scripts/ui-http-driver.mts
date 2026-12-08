@@ -3,7 +3,7 @@ import { mkdtemp, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import http from 'node:http'
-import Database from 'better-sqlite3'
+import Database from './lib/sqlite.cjs'
 import { MemoriaCore, resolveMemoriaPaths, closeAllConnections } from '../src/core/index.js'
 import { startServer } from '../src/server.js'
 

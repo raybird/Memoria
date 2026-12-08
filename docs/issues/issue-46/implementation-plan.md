@@ -180,8 +180,21 @@
 - 驗收編號：支援 SCN-002
 - 完成判準：`grep -rn better-sqlite3 scripts/` 只剩發行與打包相關的說明。每支被改的腳本在新驅動下通過；每支抽一條改過的斷言故意改壞，確認仍會失敗。
 - 驗證：測試碼遷移不改變產品行為；以「改壞會紅」確認斷言仍有效，避免假綠燈。
-- 狀態：📝 待實作
-- 證據：
+- 狀態：✅ 已完成
+- 證據（2026-12-08，本機 Node 22.20.0）：
+  - **共用 helper**：新增 `scripts/lib/sqlite.cjs`。它先裝上與 core 相同的 SQLite 警告過濾，再匯出和 better-sqlite3 同形狀的建構式：`new Database(path, { readonly })` 回傳 `DatabaseSync`。`scripts/` 不在 `package.json` 的 `files` 內，不會隨套件發布。
+  - **轉換**（17 支測試腳本與 4 個 `.mts`，共 21 個檔案）：
+    - `BSQ="$ROOT_DIR/node_modules/better-sqlite3"` 與寫死的 `node_modules` 路徑改指 helper。
+    - 原本依工作目錄解析的裸 `require('better-sqlite3')` 一律改成以 `$ROOT_DIR` 組出的絕對路徑：雙引號字串直接展開，`test-setup-onboarding.sh` 的單引號字串以斷開引號接上，`test-smoke.sh` 的引號 heredoc 改由參數傳入。
+    - 4 個 driver 改成 `import Database from './lib/sqlite.cjs'`。
+    - 5 處 `.raw().get()`（只取第一欄）改成 `.get()` 後取 `Object.values(row)[0]`。
+    - `memory-browser-driver.mts`、`ui-browser-fixture.mts` 的 `.transaction(fn)()` 改成 `BEGIN`／`COMMIT`。這兩支只是建立測試資料，出錯時行程直接結束，不需要 ROLLBACK。
+  - **`grep -rn better-sqlite3 scripts/`**：只剩 `package-release-artifacts.sh`（打包，Task 3.5 處理）、`test-http-api.sh` 一行描述當年回歸的歷史註解，以及 helper 本身說明它模仿 better-sqlite3 建構式的註解。
+  - **新驅動下通過**：CI 五組 32 支腳本全部 exit 0，輸出沒有任何 `ExperimentalWarning: SQLite`；`pnpm run check` 0 錯誤。手動 QA 用的 `ui-browser-fixture.mts`（CI 不跑）單獨啟動後，`/v1/memories` 正常回傳，分頁範例資料都已寫入。
+  - **改壞會紅**：21 個檔案都經過同一個 helper，因此在 helper 層做兩種變異，取代逐支手改一條斷言（更嚴格：涵蓋每支腳本所有經過 helper 的斷言）。暫時改動，跑完已還原並以 `cmp` 確認。
+    - 讀取變異：`get()` 回 `undefined`、`all()` 回 `[]`。
+    - 寫入變異：`run()`、`exec()` 不做任何事。
+    - 用到 helper 的 19 支腳本（含使用 3 個 driver 的 `test-cli-memory`、`test-memory-browser`、`test-ui-http`）每支至少在一種變異下失敗，兩種都通過的為 0 支。`test-ui-http` 只在寫入變異下失敗，符合它只用 helper 寫入測試資料的用法。
 
 ### Task 3.4 — 技能腳本改用 `node:sqlite`（TBD-4）
 - 產出與範圍：`skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs` 與 `update-mcp-sync-state.mjs` 改用 `node:sqlite`，唯讀開啟改用 `readOnly`，並套用 Task 3.2 的警告過濾。過濾邏輯要能讓兩支腳本直接使用，不經過 `dist/cli.mjs`。

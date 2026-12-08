@@ -19,7 +19,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_DIR="$(mktemp -d)"
 export MEMORIA_HOME="$TMP_DIR/home"
 DB="$MEMORIA_HOME/.memory/sessions.db"
-BSQ="$ROOT_DIR/node_modules/better-sqlite3"
+BSQ="$ROOT_DIR/scripts/lib/sqlite.cjs"
 CLI="$ROOT_DIR/cli"
 
 cleanup() { rm -rf "$TMP_DIR"; }
