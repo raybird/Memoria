@@ -38,7 +38,7 @@ This reference supports `SKILL.md` for deeper implementation details.
 
 Recall/runtime notes:
 
-- `recall` supports `mode=keyword|tree|hybrid|vector`; `vector` is opt-in semantic recall that needs `LIBSQL_URL` and the `skills/memoria-vector` helper (installed by `memoria setup --vector`), and otherwise falls back to lexical recall with `meta.route_mode=vector_unavailable` (or `vector_timeout`)
+- `recall` supports `mode=keyword|tree|hybrid|vector`; `vector` is opt-in semantic recall that needs `LIBSQL_URL` and the `skills/memoria-vector` helper, which ships with the package and whose dependencies and model `memoria setup --vector` installs, and otherwise falls back to lexical recall with `meta.route_mode=vector_unavailable` (or `vector_timeout`)
 - trivial recall queries may return `meta.route_mode=skipped`
 - imported sessions can include optional `scope` (for example `agent:main`, `user:alice`, `project:Memoria`)
 
@@ -60,14 +60,15 @@ Tests come in two kinds:
 
 ## Data Model Notes
 
-The schema is created and upgraded in `src/core/db/schema.ts` (`initDatabase()`); read the tables
-there rather than from a list here.
+The schema is created and upgraded by `initDatabase()` in `src/core/db/schema.ts`
+(https://github.com/raybird/Memoria/blob/main/src/core/db/schema.ts; source files are not in the
+installed package); read the tables there rather than from a list here.
 
-Writes use both `INSERT OR REPLACE` and `INSERT ... ON CONFLICT ... DO UPDATE`; keep whichever a
-statement already uses unless requested. Never turn the `sessions` upsert back into `REPLACE`:
-`REPLACE` deletes the old row without firing the `AFTER DELETE` trigger, which left a stale
-full-text row behind and made recall return a re-imported session twice (issue-6,
-`src/core/db/session.ts`).
+Writes use `INSERT OR REPLACE`, `INSERT ... ON CONFLICT ... DO UPDATE` and `INSERT OR IGNORE`; keep
+whichever a statement already uses unless requested. Never turn the `sessions` or `events` upsert
+back into `REPLACE`: both tables carry an `AFTER DELETE` trigger, and `REPLACE` deletes the old row
+without firing it, which left a stale full-text row behind and made recall return a re-imported
+memory twice (issue-6, `src/core/db/session.ts`).
 
 Current import guardrails:
 
@@ -135,7 +136,9 @@ Suggested runtime pattern:
 2. Build bridge payload: `node skills/memoria-memory-sync/scripts/build-mcp-bridge-payload.mjs --memoria-home <path>`
 3. Optional enhancement command if `LIBSQL_URL` is set
 4. Optional semantic ingest if `MEMORIA_VECTOR_ENABLE=1`: embeds the same payload with
-   `skills/memoria-vector/vector-ingest.mjs`; a failure is logged and the run continues
+   `skills/memoria-vector/vector-ingest.mjs`. It runs only when `LIBSQL_URL` is set too, after the
+   MCP ingest; under the default `MEMORIA_MCP_STRICT=1` a failed MCP ingest exits before it. A
+   failure of this step is logged and the run continues
 5. Report enhancement status explicitly (ran/skipped/failed)
 
 Helper wrapper in this skill:

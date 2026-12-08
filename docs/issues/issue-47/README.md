@@ -44,17 +44,18 @@
 | TBD-1 | CI 與單測清單要在本檔維持一份副本，還是改成指向 `AGENTS.md`（單一真相來源，之後新增腳本不必再改本檔）；本檔隨 npm 套件發佈而套件不含 `AGENTS.md`，相對路徑在安裝後會懸空 | 已解決（2026-12-08 使用者選「指向 GitHub 上的 AGENTS.md（建議）」）：兩節收成一段，以 GitHub 絕對網址指向 `AGENTS.md`「CI Parity Checklist」，另用一兩句說明兩種測試的分工。代價是離線閱讀安裝副本時看不到清單 | AC-1、AC-2 |
 | TBD-2 | 同檔其他過時處要不要一起改（盤點結果見概述） | 已解決（2026-12-08 使用者選「一起改（建議）」）：範圍仍只有這一個檔案，新增 AC-3 | 範圍、AC-3 |
 | TBD-3 | AC-1～AC-3 待核准 | 已解決（2026-12-08 全部核准） | AC-1～AC-3 |
+| TBD-4 | [review-3f7ce31.md](./review-3f7ce31.md) 退回：MUST FIX 1（`MEMORIA_VECTOR_ENABLE` 沒寫出需要 `LIBSQL_URL`）、SHOULD FIX 2（`events` 也不可改回 `REPLACE`）、SHOULD FIX 3（漏列 `INSERT OR IGNORE`）、NICE TO HAVE 4～6 | 已解決（2026-12-08）：MUST FIX 與 SHOULD FIX 都違反 AC-3「每一句都與程式現況相符」，依退回修正；NICE 4（helper 隨套件發佈、`setup --vector` 裝依賴與模型）同屬說法不準，一併修正；NICE 5 依 TBD-1 同樣的理由（安裝副本看不到 repo 檔案）補 GitHub 網址，仍指向 `schema.ts`；NICE 6 證據行號已更正 | 不改驗收；修正後增量覆審 |
 
 ## 實作與驗證步驟
 1. ✅ **AC-1、AC-2：測試與 CI 兩節收成指向 GitHub 上 `AGENTS.md` 的一段** — 產出：`REFERENCE.md`；完成判準：AC-1 的 grep 符合、`npm pack --dry-run` 確認檔案位置、人工比對分工說明與 `AGENTS.md`
    - 證據（2026-12-08）：`## CI Parity Checklist` 與 `## Single-Test Focus` 合併成 `## Tests and CI`（全 repo 沒有連到舊錨點的連結）。AC-1 否定 grep 無結果，肯定 grep 命中第 52 行；網址與 `package.json` 的 `repository`（github.com/raybird/Memoria）一致。`npm pack --dry-run` 的檔案清單含 `references/REFERENCE.md`，不含 `AGENTS.md` 與 `scripts/`。
    - 分工兩句對照 `AGENTS.md` 第 121 行起的單測指引：`tests/**/*.test.ts` 用 `node:test`、`pnpm run test:unit` 執行，放新的純函式與模組測試；`scripts/test-*.sh` 放跨程序、CLI bundle、安裝與非侵入契約。
 2. ✅ **AC-3：修正其他過時處** — 產出：`REFERENCE.md`；相依：無；完成判準：AC-3 的 grep 各有結果，每一句改寫都附對照的程式位置，記在本步驟證據
-   - 證據（2026-12-08）：AC-3 的 grep 命中第 41、63、136 行。逐句對照：
-     - recall 模式：`vector` 退回字面時的 `route_mode` 取自 `src/core/memoria.ts:754`（`vector_timeout`／`vector_unavailable`）；helper 由 `memoria setup --vector` 安裝（issue-25）。
-     - Data Model Notes：表由 `src/core/db/schema.ts` 的 `initDatabase()` 建立與升級。寫入方式實查是混用：`INSERT OR REPLACE` 在 9 個檔、`ON CONFLICT ... DO UPDATE` 在 7 個檔，所以沒有照 AC-3 原文寫「其餘沿用 `INSERT OR REPLACE`」，改成「保留各語句原本的寫法」，並寫明 `sessions` 不可改回 `REPLACE` 的原因（`src/core/db/session.ts` 第 16 行起的註解，issue-6）。
+   - 證據（2026-12-08，依 review-3f7ce31 修正後重跑）：AC-3 的 grep 命中第 41、63、64、138 行。逐句對照：
+     - recall 模式：`vector` 退回字面時的 `route_mode` 取自 `src/core/memoria.ts:754`（`vector_timeout`／`vector_unavailable`）；helper 本身隨套件發佈，`memoria setup --vector` 安裝它的依賴與模型（`skills/memoria-vector/deps.mjs` 開頭註解，issue-25）。
+     - Data Model Notes：表由 `src/core/db/schema.ts` 的 `initDatabase()` 建立與升級；原始碼不在 npm 套件內，所以附 GitHub 網址（回 200）。寫入方式實查是三種混用：`INSERT OR REPLACE` 在 9 個檔、`ON CONFLICT ... DO UPDATE` 在 7 個檔、`INSERT OR IGNORE` 在 4 個檔（`git-scan.ts`、`git-promote.ts`、`memory-note.ts`、`schema.ts`），所以沒有照 AC-3 原文寫「其餘沿用 `INSERT OR REPLACE`」，改成「保留各語句原本的寫法」。並寫明 `sessions` 與 `events` 都不可改回 `REPLACE`：issue-6 兩者一起改成 upsert（`src/core/db/session.ts` 第 16 行起的註解與第 43 行的 `upsertEvent`），兩張表都有 `AFTER DELETE` trigger。
      - MCP/libSQL 一節：改寫成現況，語意召回由 `skills/memoria-vector` 提供、fail-open、本機 SQLite 仍是真相來源，細節指向 `skills/memoria-vector/README.md`（同在 npm 套件內）。
-     - 增強流程第 4 步：`MEMORIA_VECTOR_ENABLE=1` 時以 `vector-ingest.mjs` embed 同一份 payload，失敗只記錄、繼續（`run-sync-with-enhancement.sh` 第 88～95 行）。
+     - 增強流程第 4 步：`MEMORIA_VECTOR_ENABLE=1` 時以 `vector-ingest.mjs` embed 同一份 payload，失敗只記錄、繼續（`run-sync-with-enhancement.sh` 第 88～95 行）。這段在第 50 行 `if [ -n "$LIBSQL_URL" ]` 之內、MCP ingest 之後；預設 `MEMORIA_MCP_STRICT=1` 時 MCP ingest 失敗會先 `exit 1`（第 65～67、76～78 行），文件已寫明這兩個前提。
    - 不在範圍：`## Complementary Strategy` 的 MCP bridge 契約維持原樣。
 3. ✅ **收尾驗證** — 相依：步驟 1、2；完成判準：`pnpm run release:docs-check` 通過；`bash scripts/test-npm-install.sh` 通過（套件內容沒有因此改變）
    - 證據（2026-12-08）：`release:docs-check` 通過（v1.41.2）；`test-npm-install.sh` exit 0（`[npm-install] ok`）。只改一份 Markdown，沒有程式變更，不跑其他測試。
@@ -67,6 +68,7 @@
 | 2026-12-08 | TBD-1、TBD-2 定案：測試與 CI 改指向 GitHub 上的 `AGENTS.md`，範圍擴及同檔其他過時處，新增 AC-3 |
 | 2026-12-08 | AC-1～AC-3 核准，狀態改為開發中 |
 | 2026-12-08 | 步驟 1～3 完成，待獨立審查 |
+| 2026-12-08 | 獨立審查 review-3f7ce31.md：RETURN TO execute-task（MUST FIX 1、SHOULD FIX 2）；全部發現依 TBD-4 修正，待增量覆審 |
 
 ---
 **建立日期**: 2026-12-04  
