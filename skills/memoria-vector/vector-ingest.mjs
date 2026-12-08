@@ -58,6 +58,11 @@ const LOOKUP_CHUNK = 500
 
 const db = createClient({ url, authToken: process.env.LIBSQL_AUTH_TOKEN, timeout: BUSY_TIMEOUT_MS })
 try {
+  // issue-48: in rollback-journal mode every commit locks readers out, and with a slow fsync a
+  // row-by-row ingest holds that lock most of the time — recalls gave up with SQLITE_BUSY after their
+  // 1.5s wait (466 of 1041 under fsync load). In WAL a write transaction does not block readers. The
+  // mode is persistent, so an existing store switches on its next ingest; remote stores are left alone.
+  if (url.startsWith('file:')) await db.execute('PRAGMA journal_mode=WAL')
   await db.execute(
     `CREATE TABLE IF NOT EXISTS memoria_vectors (name TEXT PRIMARY KEY, kind TEXT, text TEXT, updated_at TEXT, v F32_BLOB(${DIM}))`
   )
@@ -81,10 +86,11 @@ try {
   if (pending.length > 0) {
     const vectors = await embedTexts(pending.map((i) => texts[i]), 'passage')
     const now = new Date().toISOString()
-    // One commit per row, never one transaction around them all: a local store uses a rollback
-    // journal, so readers are locked out for a whole write transaction. Wrapping 2500 rows kept
-    // semantic recall waiting past its 1.5s timeout, and 7 of 9 recalls fell back to lexical
-    // (issue-31 review M-1). The gaps between row commits are what a recall gets through.
+    // One commit per row, never one transaction around them all. Before issue-48 a local store used
+    // a rollback journal, so readers were locked out for a whole write transaction: wrapping 2500 rows
+    // kept semantic recall waiting past its 1.5s timeout, and 7 of 9 recalls fell back to lexical
+    // (issue-31 review M-1). WAL removes that, but a remote store still has no such guarantee, and a
+    // store an older release wrote stays in rollback mode until this ingest's pragma above runs.
     for (let k = 0; k < pending.length; k++) {
       const i = pending[k]
       await db.execute({

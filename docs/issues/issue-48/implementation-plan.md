@@ -81,7 +81,7 @@
      - 對照組：helper 換回改動前的版本，腳本去掉 issue-48 的兩段（它們會先因缺 `search` 失敗），第 1 輪就重現 (a) 型：前提檢查時 helper 回 4 列，接著 CLI 查詢得到 `SCN-002 兩則筆記（4 列語意命中）時 vector_hits 應為 2，實際 1`。這正是舊做法「前提通過、後續仍失敗」的情況。
      - 綠燈：本機連跑完整的 `bash scripts/test-vector-recall.sh` 20 次，20 次通過，每次約 40 秒。
      - 其他用 stub 向量的腳本：`test-setup-onboarding`、`test-bootstrap`、`test-repo-promotion` 通過；`pnpm run check`、`pnpm run release:docs-check`、`bash -n install.sh` 通過。
-4. ⏳ **步驟 4：大量 ingest 段落的失敗診斷與根因**（SCN-004 責任）
+4. ✅ **步驟 4：大量 ingest 段落的失敗診斷與根因**（SCN-004、SCN-005 責任）
    - 相依：無（可與步驟 2、3 並行；最終證據在步驟 2 之後取得）。
    - 產出：`scripts/test-vector-recall.sh` 大量 ingest 段落收集失敗呼叫的結束碼與 stderr；根因結論。
    - 完成判準：
@@ -94,7 +94,26 @@
      - 紅燈／綠燈：把 helper 的 busy timeout 暫時改成 0 讓它在 ingest 期間失敗。改動前的腳本只印 `✗ 31 of 116 recalls failed during a large ingest`；改動後列出 `recall 4: exit 1` 與 stderr 的 `LibsqlError: SQLITE_BUSY: database is locked`。還原後通過。
      - 查詢路徑：ingest 期間庫的列數在 3～1503 之間，都在門檻內，所以全程走精確掃描（`search: exact=112`）。
      - 本機：上述 20 次完整連跑中，這段累計約 2,280 次 recall，0 次失敗，沒有重現 (c)。
-     - 待做：在 issue 分支的 CI 讓 http-mcp job 跑至少 10 次。
+     - CI（草稿 PR #3，run 48009009410，head 8d01b0b）：http-mcp job 跑 10 次，第 6 次（job 147288827036）重現 (c)：`✗ 1 of 198 recalls failed during a large ingest`，stderr 是 `LibsqlError: SQLITE_BUSY: database is locked`，出在 helper 第一個讀 schema 的語句（`vector-recall.mjs:58`，prepare 時）。其餘 9 次通過，每次 160～235 次 recall。第 1 次的其他 9 個 job 全綠。
+   - 根因（2026-12-08）：
+     - 向量庫用 rollback journal，ingest 逐列 commit，每次 commit 時 reader 被擋。fsync 慢時 commit 佔掉大部分時間，helper 的 busy handler 退避醒來時多半撞上下一次 commit，等滿 1.5 秒就放棄。
+     - 本機重現：測試庫放在 tmpfs 上（`/tmp`）時 fsync 幾乎不花時間，所以前面 20 次連跑都沒重現。改放 ext4 後 3 輪有 2 輪重現，錯誤相同。
+     - 本機量化：背景持續寫磁碟並 fsync，造成 IO 壓力，跑測試段落的探測版本（記錄每次呼叫耗時），各 5 輪：
+       - 原本：1041 次失敗 466 次，大多在 1.55～1.9 秒結束（1.5 秒 busy timeout 加約 80 毫秒啟動），也就是等滿上限才放棄。另有少數不到 1 秒就失敗。
+       - helper 在同樣 1.5 秒期限內每 1 毫秒重試：2941 次失敗 45 次。
+       - ingest 把向量庫切成 WAL：9872 次 0 失敗。
+     - 使用者選 WAL（TBD-2），新增 SCN-005。
+   - 修正與證據（SCN-005，2026-12-08）：
+     - 實作：`vector-ingest.mjs` 開庫後，`file:` 的庫先執行 `PRAGMA journal_mode=WAL`，遠端不動；模式會持久保存，既有的庫在下一次 ingest 切換。仍逐列 commit。
+     - 測試：`test-vector-recall.sh` 新增 `issue-48 SCN-005`：
+       - ingest 後 `journal_mode` 是 `wal`。
+       - 另一個程序以 `BEGIN EXCLUSIVE` 持有交易 3 秒（超過 helper 的 1.5 秒），recall 照常回應，並斷言回應時交易仍未結束。
+       - 把庫改回 `delete` 後，跑一次沒有新列的 ingest，又切回 `wal`。
+     - 紅燈：改動前，模式斷言報 `ingest should leave a file: store in WAL, got delete`；拿掉模式斷言後，recall 在交易期間失敗並印出 `LibsqlError`。
+     - 綠燈：recall 在 3 秒交易期間 76 毫秒回應。在同樣的 IO 壓力下，用真正的大量 ingest 段落跑 5 輪，1204 次呼叫 0 失敗（同條件下原本 1041 次失敗 466 次）。
+     - 原本的 `recall waits out the exclusive lock of a commit` 在 WAL 下不必等待，說明改成「commit 持有鎖時 recall 照常回應」；斷言不變。
+     - 回歸：本機連跑完整的 `bash scripts/test-vector-recall.sh` 10 次，10 次通過；`test-setup-onboarding`（setup 建空庫，之後再 ingest）、`test-bootstrap`、`test-repo-promotion`、`test-npm-install` 通過。
+     - 待做：推上 PR #3 後，讓 CI 的 http-mcp job 再跑 10 次。
 5. ⏳ **步驟 5：常青文件**（支援全部）
    - 相依：步驟 2～4。
    - 產出：`skills/memoria-vector/README.md`、`docs/agents/architecture.md`、`CHANGELOG.md` `[Unreleased]`；`AGENTS.md` 有變才改。
@@ -102,7 +121,7 @@
      - 文件寫明查詢路徑、門檻值與實測依據。
      - `pnpm run release:docs-check` 通過。
      - CI 全綠，http-mcp 不需重跑。
-   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。待 CI 結果。
+   - 進度（2026-12-08）：`skills/memoria-vector/README.md` 的 ingest 列補 WAL 與備份方式（SCN-005）；同檔補查詢路徑、`search` 欄位與 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（附實測依據）；`docs/agents/architecture.md` 的 `core/recall-vector.ts` 條目補 helper 的查詢路徑與測試寫法；`CHANGELOG.md` `[Unreleased]` 加 Changed 一行。`AGENTS.md` 對 `test-vector-recall.sh` 的描述仍正確，不改。待 CI 結果。
 
 ## 測試策略
 

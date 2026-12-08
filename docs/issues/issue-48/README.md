@@ -8,12 +8,12 @@
 `scripts/test-vector-recall.sh` 在 CI 的 E2E (http-mcp) 偶發失敗，重跑就過。issue-46 期間近 4 次 run 有 3 次失敗，全靠 `gh run rerun --failed` 收場（issue-46 Task 3.1、3.6，review-17a399f S-3，review-1774a88 S-4）。失敗與 SQLite 驅動無關（issue-46 已驗證），分成兩種根因：
 
 1. **近似索引結果不穩定**：語意召回 helper（`skills/memoria-vector/vector-recall.mjs`）用 libSQL 的 DiskANN 近似索引（`vector_top_k`）查詢，只有查詢拋錯時才退回精確掃描。小向量庫上，同一個庫重複查詢的回傳列數會跳動，測試前提與 `vector_hits` 斷言因此隨機失敗。
-2. **大量 ingest 期間 recall 沒有回應**：`✗ 2 of 224/274 recalls failed during a large ingest`。測試把 helper 的 stderr 丟掉，失敗原因無從得知。
+2. **大量 ingest 期間 recall 沒有回應**：`✗ 2 of 224/274 recalls failed during a large ingest`。測試原本把 helper 的 stderr 丟掉，看不到原因。補上診斷輸出後查明（TBD-2）：向量庫用 rollback journal，ingest 逐列 commit，fsync 慢時寫入鎖佔掉大部分時間，helper 等鎖超過 1.5 秒而得到 `SQLITE_BUSY`。
 
-2026-12-08 使用者決定：小向量庫改用精確掃描、大向量庫仍走近似索引，門檻依實測決定；ingest 期間的失敗納入本 issue，先抓出原因，找到就修，找不到就保留診斷輸出並記為已知限制。
+2026-12-08 使用者決定：小向量庫改用精確掃描、大向量庫仍走近似索引，門檻依實測決定；ingest 期間的失敗納入本 issue，先抓出原因，找到就修，找不到就保留診斷輸出並記為已知限制。根因查明後，使用者選擇讓 ingest 把本機向量庫切成 WAL（TBD-2）。
 
 不做：
-- 不改向量庫 schema、ingest 寫入方式與 core 對 helper 輸出的解析（`src/core/recall-vector.ts`）。
+- 不改向量庫 schema 與 core 對 helper 輸出的解析（`src/core/recall-vector.ts`）。ingest 只多一個 journal 模式切換，仍逐列 commit；遠端向量庫不動。
 - 不改 RRF 融合、`vector_hits` 的計算方式與 recall 的 envelope。
 - 不改 embedding 模型或 stub provider。
 
@@ -37,6 +37,7 @@
 
 ### 語意召回 helper
 - `skills/memoria-vector/vector-recall.mjs`：查詢路徑，依列數選擇精確掃描或近似索引。
+- `skills/memoria-vector/vector-ingest.mjs`：本機向量庫切成 WAL。
 - `skills/memoria-vector/README.md`：說明查詢路徑與門檻。
 
 ### 測試
@@ -81,11 +82,19 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
     Given 1500 列 ingest 進行中，helper 持續查詢
     When 有一次 helper 呼叫沒有回傳 hits
     Then 測試的失敗訊息除了失敗次數，還列出每次失敗的結束碼與 stderr
+
+  @SCN-005
+  Scenario: ingest 寫入期間 recall 不因寫入鎖失敗
+    Given 本機向量庫（file: 開頭的 LIBSQL_URL）經過一次 ingest
+    When 另一個程序持有寫入交易，時間超過 helper 的等鎖上限
+    Then helper 照常回傳結果，不等寫入交易結束
+    And 舊版留下的 rollback journal 向量庫，下一次 ingest 後也一樣（即使沒有新列要寫）
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: 49e62d9
+- **核准 commit**: `待提交`
 - **核准來源**: 2026-12-08 使用者回覆「全部核准並提交到 main（建議）」（SCN-001～SCN-004）
+- **核准來源**: 2026-12-08 使用者對 TBD-2 回覆「向量庫改 WAL（建議）」，該選項寫明新增 SCN-005（SCN-005）
 
 全部 Scenario 於 2026-12-08 核准
 
@@ -105,6 +114,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
 | TBD-1 | SCN-003 怎麼在測試中觀察「走近似索引」：以 stub 建出超過門檻的庫太慢（1500 列 ingest 約十幾秒），可能需要測試用的門檻覆寫（例如環境變數），或讓 helper 輸出所走的路徑 | 已解決（2026-12-08 使用者選「環境變數覆寫門檻＋輸出 search 欄位（建議）」）：helper 讀 `MEMORIA_VECTOR_EXACT_MAX_ROWS`（預設 10000，不是非負整數時用預設值），stdout 多 `search: "exact" \| "index"`；core 只讀 `hits`，不受影響。代價是多一個調校用環境變數與一個輸出欄位 | SCN-003 的驗證方式；不影響 SCN-001、SCN-002、SCN-004 |
+| TBD-2 | 大量 ingest 期間 recall 失敗的修法：根因是 rollback journal 下逐列 commit 的寫入鎖，fsync 慢時 helper 等鎖超過 1.5 秒（CI run 48009009410 第 6 次的 stderr 是 `SQLITE_BUSY: database is locked`）。本機 IO 壓力下各 5 輪：原本 1041 次失敗 466 次、helper 每 1 毫秒重試 2941 次失敗 45 次、向量庫改 WAL 9872 次 0 失敗 | 已解決（2026-12-08 使用者選「向量庫改 WAL（建議）」）：ingest 開庫時對 `file:` 的庫設 `PRAGMA journal_mode=WAL`，遠端不動，既有的庫在下一次 ingest 時切換；新增 SCN-005，概述的「不做」改寫。代價：`vectors.db` 旁多 `-wal`／`-shm` 檔，只複製 `vectors.db` 的備份在寫入中可能不完整；WAL 不支援網路檔案系統 | 新增 SCN-005；步驟 4 改為修正 |
 
 ## Timeline
 
@@ -113,6 +123,7 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | 2026-12-08 | 建立 issue（來源：issue-46 review-17a399f S-3、review-1774a88 S-4，使用者決定另開 issue 並於合併後建立）；使用者選定小向量庫改精確掃描、ingest 期間的失敗納入並先抓原因 |
 | 2026-12-08 | SCN-001～SCN-004 核准 |
 | 2026-12-08 | 步驟 1 實測定出門檻 10000 列；TBD-1 定案：環境變數覆寫門檻並輸出 search 欄位 |
+| 2026-12-08 | 規格修訂：CI 重現 ingest 期間的失敗並查明根因，TBD-2 定案向量庫改 WAL，新增並核准 SCN-005，概述「不做」改寫；舊核准基線 49e62d9 |
 
 ---
 **建立日期**: 2026-12-08  
