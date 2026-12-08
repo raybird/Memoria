@@ -261,7 +261,7 @@
   - `pnpm run test:unit`、CI 五組（core、adapters、wiki、http-mcp、repo）、npm-install 組與新的最低版本 smoke 全綠，含 issue-33 跨程序租約與 Daily 併發測試。
   - 推送後 GitHub Actions 全部 job 綠。
 - 驗證：全量回歸作外層證據；各 Task 的單元測試已覆蓋底層，這裡不另加重複紅燈。
-- 狀態：📝 待實作（本機部分完成，待推送後的 GitHub Actions）
+- 狀態：✅ 已完成
 - 證據（2026-12-08，本機 Node 22.20.0）：
   - **舊資料庫相容**：`bash docs/issues/issue-46/probe/compat-old-db.sh <v1.41.2 的 dist/cli.mjs>`，在暫存的 `HOME`／`MEMORIA_HOME` 執行，跑完刪除。
     - 先確認舊 bundle 載入 better-sqlite3、新 bundle 不含它。
@@ -271,7 +271,10 @@
     - 反向自檢：在舊版快照之後多寫一筆，比對失敗於 `FAIL: stats differs between old and new on the same database`（events 7→8、sessions 5→6）。
   - **全量回歸（本機）**：`pnpm run test:unit` 28 項全綠；`bash -n install.sh`、`pnpm run release:docs-check` 通過；CI 五組 32 支腳本（含 `test-repo-sync.sh` 的 issue-33 跨程序租約、`test-cli-memory.sh` 的 Daily 併發）、npm-install 組（`test-installer-platform`、`test-service-manager`、`test-npm-install`）、`pnpm run release:package` 與 `test-no-clone-install.sh` 共 37 項全部 exit 0，輸出中沒有任何 `ExperimentalWarning: SQLite`。
   - **最低版本 smoke**：本機以 Node 22.16.0 模擬 `min-node-smoke`，見 Task 3.5 證據。
-  - **待完成**：推送後 GitHub Actions 全部 job 綠（含 macOS 的 npm-install 與 Node 22.16.0 的 `min-node-smoke`）。推送需使用者指示。
+  - **GitHub Actions**（2026-12-08）：CI 只在推送 main 與 PR 時觸發，使用者選擇推送分支並開草稿 PR #2 只用來跑 CI。run 47985729364（head ee78817）：
+    - 第一輪 10 個 job 中 9 個通過，含 `npm install (macos-latest)`、`npm install (ubuntu-latest)`、`Node 22.16 smoke (min supported)`、`Package + no-clone install`、E2E core／adapters／wiki／repo。
+    - `E2E (http-mcp)` 失敗於 `✗ 2 of 224 recalls failed during a large ingest`：`test-vector-recall.sh` 已知的偶發失敗（2026-11-26 決定遇到時重跑），測的是向量 helper 在大量 ingest 期間的回應。
+    - 依該決定以 `gh run rerun --failed` 重跑，`E2E (http-mcp)` 通過，整個 run 結論 success。
 
 ## Phase 4 — 無編譯工具鏈安裝驗證與常青文件
 
