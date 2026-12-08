@@ -1,0 +1,120 @@
+# Issue 48 - 語意召回在小向量庫回傳確定的結果，修正 test-vector-recall 在 CI 偶發失敗
+
+## 文件清單
+- [implementation-plan.md](./implementation-plan.md)
+
+## 概述
+
+`scripts/test-vector-recall.sh` 在 CI 的 E2E (http-mcp) 偶發失敗，重跑就過。issue-46 期間近 4 次 run 有 3 次失敗，全靠 `gh run rerun --failed` 收場（issue-46 Task 3.1、3.6，review-17a399f S-3，review-1774a88 S-4）。失敗與 SQLite 驅動無關（issue-46 已驗證），分成兩種根因：
+
+1. **近似索引結果不穩定**：語意召回 helper（`skills/memoria-vector/vector-recall.mjs`）用 libSQL 的 DiskANN 近似索引（`vector_top_k`）查詢，只有查詢拋錯時才退回精確掃描。小向量庫上，同一個庫重複查詢的回傳列數會跳動，測試前提與 `vector_hits` 斷言因此隨機失敗。
+2. **大量 ingest 期間 recall 沒有回應**：`✗ 2 of 224/274 recalls failed during a large ingest`。測試把 helper 的 stderr 丟掉，失敗原因無從得知。
+
+2026-12-08 使用者決定：小向量庫改用精確掃描、大向量庫仍走近似索引，門檻依實測決定；ingest 期間的失敗納入本 issue，先抓出原因，找到就修，找不到就保留診斷輸出並記為已知限制。
+
+不做：
+- 不改向量庫 schema、ingest 寫入方式與 core 對 helper 輸出的解析（`src/core/recall-vector.ts`）。
+- 不改 RRF 融合、`vector_hits` 的計算方式與 recall 的 envelope。
+- 不改 embedding 模型或 stub provider。
+
+## 現況
+
+2026-12-08 實查：
+
+- **失敗型態（CI）**：
+  - (a) issue-35 SCN-002：`vector_hits` 數字不符。
+  - (b) issue-35 SCN-006：`CLI 與 HTTP 的 meta 不同：[1,true,2,true]`。CLI 與 HTTP 各查一次，兩次結果不同。
+  - (c) `N of M recalls failed during a large ingest`。
+- **(a)(b) 可在本機重現**：照 issue-35 的資料形狀（2 則筆記共 4 列，stub provider），重建 12 次、每次查 10 次 `okapi grassland census`（top_k 15）。12 次中有 2 次，同一個庫的回傳列數在 2 與 4 之間跳動（`2442424224`、`2244424242`），其餘 10 次穩定回 4 列。換成 4 列各不相同的文字，6 次建庫都穩定。所以不穩定與向量分布有關，不是每個小庫都會發生。
+- **測試目前的繞法**：`build_full_index35` 最多重建 5 次，直到 helper 單次查詢回對列數；但後續 CLI 與 HTTP 的查詢不會重驗，前提通過後仍可能失敗。
+- **真實語料**：複製本機 4758 列向量庫，抽 20 個查詢比較：
+  - 精確掃描平均 7.0 毫秒，近似索引平均 7.4 毫秒。
+  - 近似索引前 15 名與精確結果的重合率是 1.000。
+  - 真實 e5 向量在小庫會不會不穩定，還沒驗證（實作計畫步驟 1）。
+- **(c) 本機未重現**：照測試的做法（1500 列 ingest 期間持續查詢）跑 3 輪約 350 次 recall，0 次失敗，stderr 也是空的。helper 的 busy timeout 是 1500 毫秒（`vector-recall.mjs`），core 給整支 helper 4 秒。
+
+## 涉及檔案
+
+### 語意召回 helper
+- `skills/memoria-vector/vector-recall.mjs`：查詢路徑，依列數選擇精確掃描或近似索引。
+- `skills/memoria-vector/README.md`：說明查詢路徑與門檻。
+
+### 測試
+- `scripts/test-vector-recall.sh`：
+  - 新增小庫結果穩定的案例。
+  - 拿掉 `build_full_index35` 的重建重試。
+  - 大量 ingest 段落在失敗時印出 helper 的結束碼與 stderr。
+
+### 文件
+- `docs/agents/architecture.md`：`core/recall-vector.ts` 或 recall 段落補 helper 的查詢路徑。
+- `CHANGELOG.md`：`[Unreleased]`。
+- `AGENTS.md`：`test-vector-recall.sh` 的說明，有變才改。
+
+## Gherkin 驗收劇本
+
+```gherkin
+Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得到原因
+
+  @SCN-001
+  Scenario: 小向量庫的語意查詢每次都回傳全部相符的列
+    Given 向量庫的列數不超過精確搜尋門檻
+    And 庫裡有 4 列與查詢相關，含會讓近似索引不穩定的分布（issue-35 的資料形狀）
+    When 重建向量庫 12 次，每次以同一查詢呼叫 helper 10 次（top_k 15）
+    Then 每次都回傳同樣的 4 列，順序相同
+
+  @SCN-002
+  Scenario: recall --mode vector 的 vector_hits 不靠重建向量庫就穩定，CLI 與 HTTP 一致
+    Given issue-35 的 vec35 資料（2 則筆記、4 列向量），向量庫只建一次
+    When 分別以 CLI 與 POST /v1/recall 查詢 "okapi grassland census"
+    Then 兩者的 vector_hits 都是 2，meta 相同
+    And test-vector-recall.sh 不再以重建向量庫來滿足這個前提
+
+  @SCN-003
+  Scenario: 超過門檻的大向量庫仍走近似索引
+    Given 向量庫的列數超過精確搜尋門檻
+    When 以 helper 查詢
+    Then 查詢走近似索引，回傳的列與改動前相同
+    And 近似索引不存在或查詢拋錯時，照舊退回精確掃描並回傳結果
+
+  @SCN-004
+  Scenario: 大量 ingest 期間 recall 失敗時，測試輸出每次失敗的原因
+    Given 1500 列 ingest 進行中，helper 持續查詢
+    When 有一次 helper 呼叫沒有回傳 hits
+    Then 測試的失敗訊息除了失敗次數，還列出每次失敗的結束碼與 stderr
+```
+
+## Gherkin 核准紀錄
+- **核准 commit**: `待提交`
+- **核准來源**: 2026-12-08 使用者回覆「全部核准並提交到 main（建議）」（SCN-001～SCN-004）
+
+全部 Scenario 於 2026-12-08 核准
+
+## 重構步驟概要
+任務清單在 [implementation-plan.md](./implementation-plan.md#實作步驟)。
+
+## 風險與首要驗證
+
+- **最大風險**：門檻設錯。設太高，大向量庫的查詢變慢、超過 helper 的 4 秒預算而降級成字面召回，而且這種降級不會報錯；設太低，小庫仍不穩定，CI 照樣偶發失敗。
+- **風險等級與理由**：Medium。有一項重要未知（精確掃描與近似索引的延遲在多少列時交叉，真實 e5 向量在小庫是否也不穩定），失敗的影響有限：只影響語意召回這條選用路徑，而且 fail-open。
+- **首要驗證**：主要實作前先實測，在 384 維向量下比較 1k／5k／10k／20k／50k 列的精確掃描與近似索引延遲；並以真實模型在小庫重跑不穩定重現，以 stub 向量確認精確掃描 12 次建庫都穩定。
+- **選擇理由**：門檻是唯一的設計參數，延遲交叉點直接決定它；重現實驗同時確認精確掃描確實消除不穩定，而不是碰巧沒重現。
+- **完成證據**：實作計畫步驟 1 記錄各列數的延遲數據、選定的門檻與理由；stub 重現實驗在精確路徑下 12 次建庫、每次 10 次查詢都回 4 列。
+
+## 待確認事項
+
+| 編號 | 事項 | 狀態 | 影響 |
+|------|------|------|------|
+| TBD-1 | SCN-003 怎麼在測試中觀察「走近似索引」：以 stub 建出超過門檻的庫太慢（1500 列 ingest 約十幾秒），可能需要測試用的門檻覆寫（例如環境變數），或讓 helper 輸出所走的路徑 | 待確認（步驟 1 得出門檻後再定） | SCN-003 的驗證方式；不影響 SCN-001、SCN-002、SCN-004 |
+
+## Timeline
+
+| 日期 | 異動 |
+|------|------|
+| 2026-12-08 | 建立 issue（來源：issue-46 review-17a399f S-3、review-1774a88 S-4，使用者決定另開 issue 並於合併後建立）；使用者選定小向量庫改精確掃描、ingest 期間的失敗納入並先抓原因 |
+| 2026-12-08 | SCN-001～SCN-004 核准 |
+
+---
+**建立日期**: 2026-12-08  
+**分級**: Medium — helper、測試腳本與文件多檔修改，邏輯直觀  
+**風險**: Medium — 門檻依實測決定，ingest 期間失敗的根因未知\
+**狀態**: 規劃完成
