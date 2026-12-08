@@ -35,11 +35,11 @@
 
 ## 現況
 
-**現行 review**: review-af3f71d.md
+**現行 review**: review-8a39816.md
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| 草稿 PR #3 的 CI（只用來跑 CI，不從 PR 合併） | `gh run list --branch issue-48-vector-exact-scan -L 1 --json headSha,conclusion` | head af3f71d，run 48061442436 全綠（8ebf411 的 run 48029401630 另讓 http-mcp 重複 10 次，全部通過） | 2026-12-08 |
+| 草稿 PR #3 的 CI（只用來跑 CI，不從 PR 合併） | `gh run list --branch issue-48-vector-exact-scan -L 1 --json headSha,conclusion` | head 8a39816，run 48062480083 全綠（8ebf411 的 run 48029401630 另讓 http-mcp 重複 10 次，全部通過） | 2026-12-08 |
 
 ## 涉及檔案
 
@@ -138,9 +138,10 @@ Feature: 語意召回在小向量庫回傳確定的結果，CI 失敗時看得�
 | 2026-12-08 | 審查建議全部照建議修正（TBD-3），待增量覆審 |
 | 2026-12-08 | 增量覆審 review-af3f71d.md：PASS（無 MUST FIX、SHOULD FIX；建議 N-5、N-6 待決定） |
 | 2026-12-08 | N-5、N-6 照建議修正（TBD-4），待增量覆審 |
+| 2026-12-08 | 增量覆審 review-8a39816.md：PASS，沒有建議；狀態改為已完成，待合併 |
 
 ---
 **建立日期**: 2026-12-08  
 **分級**: Medium — helper、測試腳本與文件多檔修改，邏輯直觀  
 **風險**: Medium — 門檻依實測決定；ingest 期間失敗的根因原本未知，已查明並修正（TBD-2）\
-**狀態**: 審查中
+**狀態**: 已完成
