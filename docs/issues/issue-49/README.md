@@ -42,11 +42,34 @@
 
 ## 實作與驗證步驟
 
-1. **AC-1：`NPM_POLL_ATTEMPTS` 預設值改為 90** — 產出：`scripts/release.sh`；相依：無；完成判準：AC-1 的三個 harness 情境都符合，並先在改動前取得紅燈（第 60 次才查得到的情境 rc 1、呼叫 30 次）；`bash -n scripts/release.sh` 通過
-2. **AC-2：文件改寫** — 產出：`scripts/release.sh` 註解、`RELEASE.md`、`docs/HANDOVER.md`、`CHANGELOG.md`；相依：步驟 1；完成判準：AC-2 的 grep 沒有過時結果；`pnpm run release:docs-check` 通過
+1. ✅ **AC-1：`NPM_POLL_ATTEMPTS` 預設值改為 90** — 產出：`scripts/release.sh`；相依：無；完成判準：AC-1 的三個 harness 情境都符合，並先在改動前取得紅燈（第 60 次才查得到的情境 rc 1、呼叫 30 次）；`bash -n scripts/release.sh` 通過
+   - 證據（2026-12-09）：
+     - harness 沿用 [issue-24](../issue-24/README.md) 步驟 1 的假 `npm`／`gh`，只改兩處：`run.sh` 多收一個版本參數，改跑 `verify_shipped 2.0.0 v2.0.0`；假 `npm` 的過時 `latest` 改回 `1.9.9`。parity 用本機 `dist/release/memoria-linux-x64-v2.0.0.tar.gz`（v2.0.0 發版時 `release:package` 的產出）。每次以 `env -u NPM_POLL_ATTEMPTS -u NPM_POLL_INTERVAL` 清掉外部設定，再由 `run.sh` 設 `NPM_POLL_INTERVAL=0`；`NPM_POLL_ATTEMPTS` 除覆寫情境外都不設。
+     - 紅燈（改動前）：第 60 次才查得到 → `✗ npm does not serve 2.0.0 after 0s.`，rc=1，npm 呼叫 30 次。一律 E404 → rc=1、30 次；`NPM_POLL_ATTEMPTS=4` → rc=1、4 次。
+     - 綠燈（改動後，四個情境都先印 `Delivery parity check passed`）：
+       - 第 60 次才查得到 → `✓ npm serves 2.0.0 (attempt 60)`、`── Released v2.0.0 ──`，rc=0，呼叫 60 次。
+       - 一律 E404 → 訊息與 issue-24 AC-2 相同（workflow 已發布、GitHub Release 與 parity 已通過、`the public tag v2.0.0 must NOT be reused`、`npm view @raybird.chen/memoria@2.0.0 version`），rc=1，呼叫 90 次。
+       - `NPM_POLL_ATTEMPTS=4`、一律 E404 → rc=1，呼叫 4 次，覆寫照舊。
+       - 第 1 次就查得到 → `attempt 1`，rc=0。
+     - 預設上限：清掉兩個變數後 source 腳本，`NPM_POLL_ATTEMPTS × NPM_POLL_INTERVAL` = 90 × 10 = 900 秒，逾時訊息會寫 `after 900s`。
+     - `bash -n scripts/release.sh` 通過。CI 不執行 `release.sh`，所以沒有重跑 CI 全套。
+     - GitNexus：bash 不在索引內（同 issue-24）；只改常數預設值與註解，沒有動任何函式。
+     - 精煉：code-simplify no-op，變更只有一個預設值與註解。
+2. ✅ **AC-2：文件改寫** — 產出：`scripts/release.sh` 註解、`RELEASE.md`、`docs/HANDOVER.md`、`CHANGELOG.md`；相依：步驟 1；完成判準：AC-2 的 grep 沒有過時結果；`pnpm run release:docs-check` 通過
+   - 證據（2026-12-09）：
+     - 改寫處：`release.sh` 開頭守門清單（補 v2.0.0 約 7m45s，issue-49）與常數上方註解（上限 15 分鐘與理由）；`RELEASE.md` 守門表 npm 列改 `polled up to 15 min` 並補理由；`docs/HANDOVER.md` §8 改「最多 15 分鐘」並補理由；`CHANGELOG.md` `[Unreleased]` 新增 `### Changed` 一筆。
+     - AC-2 的 grep 命中 6 行，沒有一行把 5 分鐘寫成現行上限：`release.sh:49`、`RELEASE.md:35`、`HANDOVER.md:269` 是把舊的 5 分鐘當理由引用；`HANDOVER.md:91` 是 §2 v1.30.1 的出貨紀錄，照實保留；`HANDOVER.md:103`（vector-ingest 的 300 秒）、`:220`（約 3000 字）與 npm 輪詢無關。
+     - `pnpm run release:docs-check` 通過（`Release doc sync check passed for v2.0.0`）。
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-09 | 建立 issue（來源：v2.0.0 發版時 npm 輪詢逾時，2026-12-08 使用者同意另開 issue）；使用者選定上限 15 分鐘；AC-1、AC-2 核准 |
+| 2026-12-09 | 步驟 1、2 完成，待獨立審查 |
+
+---
+**建立日期**: 2026-12-09  
+**分級**: Small  
+**風險**: Low\
+**狀態**: 審查中

@@ -25,7 +25,8 @@
 #     - inspect the PUBLISHED artifact     → a green workflow says the build passed, not that the
 #                                            tarball contains what it should (that was issue-10)
 #     - npm last, exact version, polled    → the registry lags the publish; `latest` still names the
-#                                            previous release for minutes (v1.30.0, issue-24)
+#                                            previous release for minutes (v1.30.0, issue-24), and
+#                                            v2.0.0 took ~7m45s to appear (issue-49)
 #
 # Usage:
 #   bash scripts/release.sh prepare <patch|minor|major|X.Y.Z>
@@ -45,8 +46,10 @@ RUN_POLL_INTERVAL=5
 # npm answers the publish before the registry serves it ("may take a few minutes to become available"),
 # and `npm view <pkg> version` reads the `latest` tag, which still names the previous release in that
 # window — v1.30.0 failed here with a successful publish behind it (issue-24). Ask for the exact
-# version and wait for it. Overridable so the verify stage can be exercised without a real release.
-NPM_POLL_ATTEMPTS="${NPM_POLL_ATTEMPTS:-30}"
+# version and wait for it, up to 15 minutes: the original 5 ran out on v2.0.0, which the registry
+# served about 7m45s after the publish (issue-49). Overridable so the verify stage can be exercised
+# without a real release.
+NPM_POLL_ATTEMPTS="${NPM_POLL_ATTEMPTS:-90}"
 NPM_POLL_INTERVAL="${NPM_POLL_INTERVAL:-10}"
 
 die() { echo "✗ $*" >&2; exit 1; }

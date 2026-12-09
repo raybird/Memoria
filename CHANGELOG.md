@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `release.sh publish` waits up to 15 minutes, instead of 5, for npm to serve the new version (issue-49). The registry served v2.0.0 about 7m45s after the publish, so the script exited 1 although the release had succeeded. The poll interval (10 seconds) and the `NPM_POLL_ATTEMPTS` / `NPM_POLL_INTERVAL` overrides are unchanged.
+
 ## [2.0.0] - 2026-12-08
 
 ### Changed
