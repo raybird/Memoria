@@ -13,6 +13,10 @@
 - 不改 `NPM_POLL_ATTEMPTS`、`NPM_POLL_INTERVAL` 可由環境變數覆寫的行為。
 - 不動 `release.yml` 與 `release.sh` 的其他段落。
 
+## 現況
+
+**現行 review**: review-33d9773.md
+
 ## 涉及檔案
 
 - `scripts/release.sh` - `NPM_POLL_ATTEMPTS` 預設值，以及開頭守門清單與常數上方的註解
@@ -27,7 +31,7 @@
 2. **AC-2**：說明 npm 輪詢上限的文件都改成 15 分鐘，並記下 v2.0.0 約 7 分 45 秒的實測作為理由：`release.sh` 常數上方的註解與開頭守門清單、`RELEASE.md` 守門表、`docs/HANDOVER.md` §8；`CHANGELOG.md` `[Unreleased]` 記一筆 — 檢查方式：`grep -nE "5 min|5 分鐘|300" scripts/release.sh RELEASE.md docs/HANDOVER.md` 沒有指 npm 輪詢上限的結果；人工閱讀改寫的句子
 
 - **核准日期**: 2026-12-09
-- **核准 commit**: 待提交
+- **核准 commit**: 77d7d60
 - **核准來源**: 2026-12-08 使用者對「把 npm 輪詢上限從 5 分鐘拉長」的建議回覆「好」，決定開本 issue
 - **核准來源**: 2026-12-09 使用者選「15 分鐘（建議）」，上限定為 10 秒 × 90 次
 - **核准來源**: 2026-12-09 使用者選「全部核准並提交到 main（建議）」，核准 AC-1、AC-2
@@ -67,6 +71,7 @@
 |------|------|
 | 2026-12-09 | 建立 issue（來源：v2.0.0 發版時 npm 輪詢逾時，2026-12-08 使用者同意另開 issue）；使用者選定上限 15 分鐘；AC-1、AC-2 核准 |
 | 2026-12-09 | 步驟 1、2 完成，待獨立審查 |
+| 2026-12-09 | 獨立審查 [review-33d9773.md](./review-33d9773.md)：PASS（無 MUST FIX、SHOULD FIX；NICE TO HAVE 1 項需決策） |
 
 ---
 **建立日期**: 2026-12-09  
