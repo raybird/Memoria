@@ -23,7 +23,8 @@
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入） | `git log main --oneline --grep "issue-50" -- src/` | 已併入：`cb1d114`、`a01decb`；本分支已 rebase 到 `main` | 2026-12-11 |
+| issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入） | `git log main --oneline --grep "issue-50" -- src/` | 已併入：`cb1d114`、`a01decb`；main 在 `38dcf83`，也是本分支與 main 的 merge-base | 2026-12-12 |
+| 推送 main 後 GitHub CI（ubuntu-latest）的結果。CI 會跑 `tests/request-guard.test.ts`（static 與 min-node-smoke 的 `test:unit`）與 http-mcp 組 `scripts/test-http-api.sh` 的 issue-51 段落，含綁 `::ffff:127.0.0.1` 時的 `fetch` 與 adapter 檢查，需要 runner 的 loopback 支援 IPv4 對應位址；瀏覽器驗證與 Node 22.16.0 的 SDK 呼叫靠本機證據（實作計畫步驟 3、4、6、7）。只需記錄，不是待觀察項目 | `gh run list --branch main --workflow CI --limit 1` | 尚未推送；結果出來後由協調者回填 | 2026-12-12 |
 
 ## 調查結果
 
@@ -249,9 +250,10 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 | 2026-12-11 | 獨立審查 review-3a34aa6 判 PASS，兩項需決策與三項 NICE TO HAVE 記為 TBD-9～TBD-13；使用者回覆「好照建議」，選擇修正 |
 | 2026-12-11 | 規格修訂並重新核准 SCN-004、SCN-009（TBD-9、TBD-10）：綁在 loopback 時 Host 只比對名稱、不比對埠號，另接受實際綁定的位址；舊基線 `2cde384` |
 | 2026-12-12 | 增量審查 review-365e8d3 判 RETURN TO execute-task，一項 MUST FIX 記為 TBD-14；顧問依使用者的委派決定修正，不改規則與 Gherkin |
+| 2026-12-12 | 增量審查 review-6d0b2f9 判 PASS，沒有任何發現；TBD-1～TBD-14 都已解決，沒有待決定的建議與待觀察項目 |
 
 ---
 **建立日期**: 2026-12-11  
 **分級**: Medium — 集中在 `server.ts` 的請求入口，加單元測試、一支 E2E 腳本與 HTTP 契約文件；不動 core 與 schema  
 **風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；呼叫端與 Chrome 實際送出的標頭已由步驟 1 確認，風險等級不變\
-**狀態**: 待審查
+**狀態**: 已完成
