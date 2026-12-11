@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # skills/memoria-vector is deliberately not listed: its package-lock.json hash names the user-side helper cache directory.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
