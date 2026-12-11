@@ -19,6 +19,10 @@
 - 不改 HTTP 端點、回應 envelope 與 SDK／adapter 的預設 base URL（`http://localhost:3917`）；步驟 1 證明 `localhost` 先解析到 `::1` 時照樣連得上，只解析到 `::1` 的系統列為 OPERATIONS 的已知限制（TBD-5）。
 - 不發版；版本層級見 TBD-7。
 
+## 現況
+
+**現行 review**: review-d720e28.md
+
 ## 調查結果
 
 2026-12-11 實查（`main` 於 `deadc1c`，v2.0.0）：
