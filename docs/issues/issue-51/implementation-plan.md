@@ -28,12 +28,12 @@
 - 開放 CORS 白名單：沒有瀏覽器呼叫端需要讀回應。
 - 依賴瀏覽器的 Private Network Access 或 Local Network Access：各瀏覽器版本行為不一，不能當作伺服器端的保證。
 
-### 3. 設計方案（依建議；TBD-1～TBD-5 定案前不實作）
+### 3. 設計方案（2026-12-11 核准：TBD-1～TBD-3、TBD-5 照建議定案）
 
 - **純函式 `checkRequest`**：
   - 輸入：method、`Origin`、`Host`、`Content-Type`、是否有 body、綁定位址是否為 loopback。
   - 輸出：放行，或 `{status, error}`。
-  - 規則依 TBD-1～TBD-3 定案的選項。
+  - 規則：帶 `Origin` 一律拒絕（TBD-1 (a)）；綁在 loopback 時 Host 只接受本機名稱加 port，沒有 Host 放行（TBD-2 (a)）；有 body 的 POST 要求 `application/json`（TBD-3 (b)）。
   - 放在 `src/server.ts` 或旁邊的小模組，不進 `src/core/`。
 - **在 `createServer` 的路由比對前呼叫**：
   - Origin 與 Host 不需要 body，在讀 body 前判斷。
@@ -46,10 +46,10 @@
 - **repo 內**：依盤點不受影響（SCN-005）。
   - 3 個沒有 body、沒有 Content-Type 的測試呼叫，在建議的 TBD-3 (b) 下放行；採 (c) 時要改這 3 處，等於改了既有測試。
   - 步驟 1 會確認 Node `fetch` 不自動加 `Origin`；若會加，TBD-1 的建議不成立，要回到使用者。
-- **`downstream-http-sidecar`**：未知（TBD-4）。可能的影響：
+- **`downstream-http-sidecar`**：依 TBD-4（2026-12-11 協調者檢視原始碼）不受影響：
   - 它以服務名稱連入，但綁在非 loopback，TBD-2 (a) 下不檢查 Host。
-  - 送非 JSON 的 Content-Type 時會被 TBD-3 (b) 擋下。
-  - 有瀏覽器端程式直接呼叫時會被 TBD-1 (a) 擋下。
+  - 有 body 的請求送 `application/json`，TBD-3 (b) 放行；沒有 body 的請求不帶 Content-Type，也放行。
+  - 沒有瀏覽器端程式直接呼叫，原始碼不設定 `Origin`；它用 `fetch` 送的 GET `/v1/health` 會不會被自動加上 `Origin`，由步驟 1 確認。
 - **其他使用者自寫的整合**：自行加 `Origin`，或送非 JSON Content-Type 的呼叫端會被拒。由 CHANGELOG 的 Breaking 段落說明（SCN-009）。
 
 ### 5. 使用方式對照
@@ -68,7 +68,7 @@
 
 ## 實作步驟
 
-> SCN-001～SCN-009 都是 `待核准`（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後都要等對應 Scenario 核准、相關 TBD 定案、issue-50 併入 `main` 才可執行。步驟 1 只做探測、不改產品程式，結果用來定案 TBD-1～TBD-3，可以在核准前執行，是否先跑由使用者決定。
+> SCN-001～SCN-009 於 2026-12-11 核准，TBD-1～TBD-8 已解決（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後都要等 issue-50 併入 `main`、本分支 rebase 之後才可執行。步驟 1 只做探測、不改產品程式，用來確認已定案的 TBD-1～TBD-3 的前提成立；結果推翻任何一項時，停下來交給使用者，不自行改驗收劇本。
 
 1. 📝 **步驟 1：標頭契約探測（首要驗證）**（支援 SCN-003、SCN-005；定案 TBD-1～TBD-3 的前提）
    - 相依：無。
@@ -82,10 +82,10 @@
      - 判準本身的對照：以 curl 手動加 `Origin: https://evil.example` 送一次，紀錄中看得到它；看不到就代表擷取方式錯了，其他結果不算數。
      - 結果表：呼叫端 × 標頭。
      - Chrome 三種請求都記到非本機 `Origin`（或記到沒有）；沒有 `Origin` 的請求要列出來，因為 TBD-1 的規則擋不住它。
-     - 依結果回報 TBD-1～TBD-3 的建議是否仍成立，交給使用者定案；TBD-4 需要使用者另外提供。
+     - 依結果回報已定案的 TBD-1～TBD-3 前提是否仍成立；不成立時交給使用者裁決。
      - 限制照實記下：只測 Chrome；Firefox、Safari 沒測。
 2. 📝 **步驟 2：請求檢查的純函式**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007 的判斷部分）
-   - 相依：步驟 1；TBD-1～TBD-3、TBD-5 定案；相關 Scenario 核准；issue-50 已併入 `main` 且本分支已 rebase。
+   - 相依：步驟 1；issue-50 已併入 `main` 且本分支已 rebase（TBD-1～TBD-3、TBD-5 與相關 Scenario 已於 2026-12-11 核准）。
    - 產出：`checkRequest` 純函式；`tests/` 下的 `node:test` 單元測試。
    - 完成判準：
      - 改 `createServer` 前先跑 `gitnexus_impact`，回報影響範圍。
@@ -136,7 +136,7 @@
 
 ## 檢查清單
 
-- [ ] SCN-001～SCN-009 已核准，TBD-1～TBD-5 已定案，TBD-4 有答案或使用者明確接受沒有答案
+- [x] SCN-001～SCN-009 已核准，TBD-1～TBD-5 已定案，TBD-4 有答案或使用者明確接受沒有答案
 - [ ] issue-50 已併入 `main`，本分支已 rebase
 - [ ] 步驟 1 的判準對照（手動 `Origin` 記得到）有記錄
 - [ ] 改 `createServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`

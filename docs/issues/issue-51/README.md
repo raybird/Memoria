@@ -42,7 +42,7 @@
   - 測試腳本：把續行合併後，以文字比對盤點 `scripts/test-*.sh` 的 curl POST，共 72 個有 body 的呼叫，全部帶 `Content-Type: application/json`。包在函式或變數裡的呼叫可能漏算，最終以實作計畫步驟 4 的全套回歸為準。沒有 body 的有 3 個，都沒帶 Content-Type：`test-http-api.sh` 的 `POST /v1/wiki/build`，以及 `test-repo-promotion.sh` 的兩個 `.../dismiss`。沒有任何腳本送 `Origin`；Host 都是 `localhost:{port}`。
   - `scripts/ui-http-driver.mts` 對一般模式送的 `POST /v1/remember` 帶 `Content-Type: application/json`，Host 是 `127.0.0.1:{port}`。
   - 文件範例：`docs/API.md` 與 `.zh-TW.md`、`docs/OPERATIONS.md`、`docs/INSTALL.md`、`docs/INTEGRATIONS.md` 與 `.zh-TW.md`、根目錄 `AGENTS.md`、`README.md`、`docs/CLI.md` 裡的 curl POST 都帶 `Content-Type: application/json`。
-  - `downstream-http-sidecar` 送哪些標頭（Content-Type、有沒有 Origin、Host 是什麼）在本 repo 查不到（TBD-4）。
+  - `downstream-http-sidecar` 送哪些標頭（Content-Type、有沒有 Origin、Host 是什麼）在本 repo 查不到。2026-12-11 協調者唯讀檢視它的原始碼，結果記在 TBD-4。
 - **UI 模式的對照**：`src/ui/router.ts` 要求連線的本機位址是 `127.0.0.1`、`Host` 等於 `127.0.0.1:{port}`、`Origin` 不存在或等於自己，`Sec-Fetch-Site` 只接受 `same-origin` 與 `none`；只有頂層導覽到 `/ui/` 例外。不符時回 403。一般模式沒有其中任何一項。
 - **錯誤回應格式**：一般模式的 `sendError()` 回 `{ok: false, error}`，沒有 `meta`、`evidence`。既有的 400、404、413 都用這個格式。
 
@@ -54,11 +54,11 @@
 
 ## 關鍵差異
 
-| 項目 | 變更前 | 變更後（依建議，待核准） |
+| 項目 | 變更前 | 變更後（2026-12-11 核准） |
 |------|--------|--------|
 | 帶 `Origin` 標頭的請求（瀏覽器的跨來源請求） | 照常處理 | 403，不執行（TBD-1） |
 | `Host` 不是本機名稱的請求（DNS rebinding） | 照常處理 | 綁在 loopback 時 403（TBD-2） |
-| 非空 body 但 Content-Type 不是 JSON | 照常處理 | 依 TBD-3 決定是否回 415 |
+| 非空 body 但 Content-Type 不是 JSON | 照常處理 | 415（TBD-3） |
 | SDK、adapter、curl 範例、測試腳本 | 正常 | 不改標頭仍正常 |
 | `--ui` 模式 | 已有 Host／Origin 防護 | 不變 |
 
@@ -179,19 +179,9 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 
 ## Gherkin 核准紀錄
 - **核准 commit**: `待提交`
-- **核准來源**: 2026-12-11 使用者把 issue-50 TBD-8 定案為「另開 issue 追蹤」（經協調者轉述），建立本 issue；驗收劇本待使用者核准
+- **核准來源**: 2026-12-11 協調者向使用者提問「issue-51 的驗收條件與待確認事項是否核准？」，附九條劇本的重點、「照文件的建議核准」的建議與 `downstream-http-sidecar` 標頭的調查結果，使用者回覆「51 核准」：核准 SCN-001～SCN-009（依 `1b04e74` 的寫法），TBD-1～TBD-8 照各列建議解決（經協調者轉述）
 
-| Scenario | 核准日期 | 狀態 |
-|----------|---------|------|
-| SCN-001 | - | 待核准 |
-| SCN-002 | - | 待核准 |
-| SCN-003 | - | 待核准 |
-| SCN-004 | - | 待核准 |
-| SCN-005 | - | 待核准 |
-| SCN-006 | - | 待核准 |
-| SCN-007 | - | 待核准 |
-| SCN-008 | - | 待核准 |
-| SCN-009 | - | 待核准 |
+全部 Scenario 於 2026-12-11 核准
 
 ## 重構步驟概要
 任務清單在 [implementation-plan.md](./implementation-plan.md#實作步驟)。
@@ -205,7 +195,7 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 - **首要驗證**：主要實作前先做契約探測（實作計畫步驟 1），用一個只記錄標頭的本機伺服器擷取：
   - repo 內呼叫端實際送出的 `Origin`、`Host`、`Content-Type`：SDK 在 Node 22.16.0 與 22.20.0、adapter、curl。
   - headless Chrome 從另一個本機來源送 SCN-003 三種請求時的實際標頭。
-  - 另向使用者取得 `downstream-http-sidecar` 的標頭（TBD-4）。
+  - 另向使用者取得 `downstream-http-sidecar` 的標頭（TBD-4，2026-12-11 已由協調者檢視原始碼取得）。
 - **選擇理由**：風險來自「外部呼叫端與瀏覽器實際送什麼標頭」這個外部契約，契約驗證直接回答它，結果決定 TBD-1～TBD-3 的規則能不能成立；回歸測試只能證明 repo 內的腳本沒壞，無法回答瀏覽器與下游的問題。
 - **完成證據**：
   - 每個呼叫端一列標頭紀錄。
@@ -217,23 +207,24 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | Origin 規則。選項：(a) 只要帶 `Origin` 標頭就拒絕（含 `null` 與同源），套用到所有方法；(b) 只接受伺服器自己的來源（`http://localhost:{port}`、`http://127.0.0.1:{port}`、`http://[::1]:{port}`）；(c) 只擋 POST。建議 (a)：repo 內沒有任何瀏覽器呼叫端（記憶工作台走 `--ui` 的另一個 router），規則最簡單、沒有比對錯誤的空間；擋下跨來源的 GET 沒有代價。若 TBD-4 顯示下游是瀏覽器端程式，再改為 (b) | 待確認 | SCN-001～SCN-003、SCN-008 |
-| TBD-2 | Host 檢查（DNS rebinding）。選項：(a) 綁在 loopback 時只接受 `localhost`、`127.0.0.1`、`[::1]` 加上 port；明確以 `--host` 或 `MEMORIA_HOST` 綁到非 loopback 位址時不檢查 Host，在 OPERATIONS 寫明殘餘風險；(b) 一律檢查，另新增設定（例如 `MEMORIA_ALLOWED_HOSTS`）讓容器部署列出服務名稱；(c) 不做 Host 檢查。建議 (a)：容器部署由其他容器以服務名稱連入，Host 是 `memoria:{port}` 這類名稱，一律檢查會擋下 `downstream-http-sidecar`，而 (b) 多一個設定面；(a) 保護預設部署，也不需要新設定。沒有 Host 標頭的請求（HTTP/1.0 用戶端）建議放行，因為瀏覽器一定會送 Host | 待確認 | SCN-004、SCN-008；依賴 issue-50 的位址解析 |
-| TBD-3 | Content-Type 規則。選項：(a) 不檢查，只靠 Origin 與 Host；(b) 有 body 的 POST 要求 `application/json`（可帶參數），否則 415，沒有 body 的 POST 不要求；(c) 所有 POST 都要求。建議 (b)，但前提是 TBD-4 確認下游送的是 `application/json`：它讓所有跨來源寫入都必須經過 preflight，而伺服器從不回應 CORS，等於 Origin 檢查之外的第二層；repo 內有 body 的呼叫端全部已送 JSON，3 個沒有 body 的測試呼叫不受影響。(c) 會擋下這 3 個呼叫。下游若送其他 Content-Type，改採 (a) | 待確認 | SCN-006、SCN-007 |
-| TBD-4 | `downstream-http-sidecar` 實際送出的標頭：Content-Type、是否帶 `Origin`、Host 的值（服務名稱或 IP）、是否有瀏覽器端程式直接呼叫 API。本 repo 查不到，需要使用者從下游程式或一次實際請求的擷取提供 | 待確認 | TBD-1～TBD-3 的選擇；SCN-005、SCN-008 |
-| TBD-5 | 被拒時的回應。建議 Origin 與 Host 不符回 403、Content-Type 不符回 415，body 沿用一般模式既有錯誤的 `{ok: false, error}` 格式（與 400、404、413 一致），error 寫出是哪一項檢查不符；不另加 `meta`。選項：改成完整的 MemoriaResult envelope，但既有錯誤都不是這個格式 | 待確認 | SCN-001、SCN-002、SCN-004、SCN-006 |
-| TBD-6 | 要不要提供關閉防護的設定（例如給特殊下游用的環境變數）。建議不提供：目前沒有已知需要它的呼叫端（YAGNI），TBD-4 若發現需要再加 | 待確認 | 範圍 |
-| TBD-7 | 發版層級（本輪不發版）。建議與 issue-50 同一個 major 版本發布：兩者都是破壞性變更，合在一起下游只調整一次；`RELEASE.md`「Release Types」把破壞性的 CLI 與資料行為變更歸為 major，拒絕現在接受的 HTTP 請求屬同類。若 issue-50 先單獨發版，本 issue 自己仍建議 major | 待確認 | 不影響驗收；影響 CHANGELOG 與日後發版 |
-| TBD-8 | SCN-001～SCN-009 待核准，等 TBD-1～TBD-5 定案後確認寫法；SCN-006 只在 TBD-3 採 (b) 或 (c) 時保留，SCN-008 依 TBD-2 調整 | 待確認 | SCN-001～SCN-009 |
+| TBD-1 | Origin 規則。選項：(a) 只要帶 `Origin` 標頭就拒絕（含 `null` 與同源），套用到所有方法；(b) 只接受伺服器自己的來源（`http://localhost:{port}`、`http://127.0.0.1:{port}`、`http://[::1]:{port}`）；(c) 只擋 POST。建議 (a)：repo 內沒有任何瀏覽器呼叫端（記憶工作台走 `--ui` 的另一個 router），規則最簡單、沒有比對錯誤的空間；擋下跨來源的 GET 沒有代價。若 TBD-4 顯示下游是瀏覽器端程式，再改為 (b) | 已解決（2026-12-11，使用者核准「51 核准」）：採 (a)，帶 `Origin` 標頭的請求一律 403，含 `null` 與同源，套用到所有方法。TBD-4 顯示下游沒有瀏覽器端程式，不需改用 (b)；Node `fetch` 會不會自己加 `Origin` 由步驟 1 確認 | SCN-001～SCN-003、SCN-008 |
+| TBD-2 | Host 檢查（DNS rebinding）。選項：(a) 綁在 loopback 時只接受 `localhost`、`127.0.0.1`、`[::1]` 加上 port；明確以 `--host` 或 `MEMORIA_HOST` 綁到非 loopback 位址時不檢查 Host，在 OPERATIONS 寫明殘餘風險；(b) 一律檢查，另新增設定（例如 `MEMORIA_ALLOWED_HOSTS`）讓容器部署列出服務名稱；(c) 不做 Host 檢查。建議 (a)：容器部署由其他容器以服務名稱連入，Host 是 `memoria:{port}` 這類名稱，一律檢查會擋下 `downstream-http-sidecar`，而 (b) 多一個設定面；(a) 保護預設部署，也不需要新設定。沒有 Host 標頭的請求（HTTP/1.0 用戶端）建議放行，因為瀏覽器一定會送 Host | 已解決（2026-12-11，使用者核准「51 核准」）：採 (a)，綁在 loopback 時只接受 `localhost`、`127.0.0.1`、`[::1]` 加 port；明確綁到非 loopback 位址時不檢查 Host，殘餘風險寫進 OPERATIONS；沒有 Host 標頭的請求放行。接受的代價：非 loopback 部署不防 DNS rebinding。SCN-008 維持目前寫法 | SCN-004、SCN-008；依賴 issue-50 的位址解析 |
+| TBD-3 | Content-Type 規則。選項：(a) 不檢查，只靠 Origin 與 Host；(b) 有 body 的 POST 要求 `application/json`（可帶參數），否則 415，沒有 body 的 POST 不要求；(c) 所有 POST 都要求。建議 (b)，但前提是 TBD-4 確認下游送的是 `application/json`：它讓所有跨來源寫入都必須經過 preflight，而伺服器從不回應 CORS，等於 Origin 檢查之外的第二層；repo 內有 body 的呼叫端全部已送 JSON，3 個沒有 body 的測試呼叫不受影響。(c) 會擋下這 3 個呼叫。下游若送其他 Content-Type，改採 (a) | 已解決（2026-12-11，使用者核准「51 核准」）：採 (b)，有 body 的 POST 要求 `application/json`（可帶參數），否則 415；沒有 body 的 POST 不要求。TBD-4 確認下游有 body 的請求送 `application/json`。SCN-006 保留 | SCN-006、SCN-007 |
+| TBD-4 | `downstream-http-sidecar` 實際送出的標頭：Content-Type、是否帶 `Origin`、Host 的值（服務名稱或 IP）、是否有瀏覽器端程式直接呼叫 API。本 repo 查不到，需要使用者從下游程式或一次實際請求的擷取提供 | 已解決（2026-12-11，協調者唯讀檢視下游原始碼並向使用者報告，使用者在知情下核准「51 核准」）：呼叫 Memoria 的只有伺服器端程式，沒有瀏覽器端程式直接呼叫 API；有 body 的請求（POST `/v1/remember`、`/v1/recall`、`/v1/recall/{id}/outcome`）以 `node:http` 的 request 送出，標頭只有 `Content-Type: application/json` 與 `Content-Length`，沒有 body 的請求不帶 Content-Type；另有一處以 `fetch` 送無 body 的 GET `/v1/health`；原始碼沒有任何地方設定 `Origin`；連線位址預設是容器服務名稱加 port 3917，Host 是該服務名稱加 `:3917`（SCN-008 的情境）。結論：依 TBD-1～TBD-3 的建議不會擋到它；`fetch` 會不會自己加 `Origin` 由步驟 1 確認 | TBD-1～TBD-3 的選擇；SCN-005、SCN-008 |
+| TBD-5 | 被拒時的回應。建議 Origin 與 Host 不符回 403、Content-Type 不符回 415，body 沿用一般模式既有錯誤的 `{ok: false, error}` 格式（與 400、404、413 一致），error 寫出是哪一項檢查不符；不另加 `meta`。選項：改成完整的 MemoriaResult envelope，但既有錯誤都不是這個格式 | 已解決（2026-12-11，使用者核准「51 核准」）：Origin 與 Host 不符回 403、Content-Type 不符回 415，body 沿用 `{ok: false, error}`，error 寫出哪一項檢查不符，不另加 `meta` | SCN-001、SCN-002、SCN-004、SCN-006 |
+| TBD-6 | 要不要提供關閉防護的設定（例如給特殊下游用的環境變數）。建議不提供：目前沒有已知需要它的呼叫端（YAGNI），TBD-4 若發現需要再加 | 已解決（2026-12-11，使用者核准「51 核准」）：不提供關閉防護的設定；TBD-4 沒有發現需要它的呼叫端 | 範圍 |
+| TBD-7 | 發版層級（本輪不發版）。建議與 issue-50 同一個 major 版本發布：兩者都是破壞性變更，合在一起下游只調整一次；`RELEASE.md`「Release Types」把破壞性的 CLI 與資料行為變更歸為 major，拒絕現在接受的 HTTP 請求屬同類。若 issue-50 先單獨發版，本 issue 自己仍建議 major | 已解決（2026-12-11，使用者核准「51 核准」）：與 issue-50 同一個 major 版本發布；若 issue-50 先單獨發版，本 issue 自己仍發 major。本輪不發版 | 不影響驗收；影響 CHANGELOG 與日後發版 |
+| TBD-8 | SCN-001～SCN-009 待核准，等 TBD-1～TBD-5 定案後確認寫法；SCN-006 只在 TBD-3 採 (b) 或 (c) 時保留，SCN-008 依 TBD-2 調整 | 已解決（2026-12-11）：使用者回覆「51 核准」，SCN-001～SCN-009 依目前寫法核准；SCN-006 依 TBD-3 保留，SCN-008 依 TBD-2 維持原寫法 | SCN-001～SCN-009 |
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-11 | 建立 issue：來源是 issue-50 TBD-8，使用者定案另開追蹤；驗收劇本與 TBD-1～TBD-8 待確認 |
+| 2026-12-11 | 使用者回覆「51 核准」：SCN-001～SCN-009 核准，TBD-1～TBD-8 照建議解決；TBD-4 依協調者檢視 downstream-http-sidecar 原始碼的結果定案 |
 
 ---
 **建立日期**: 2026-12-11  
 **分級**: Medium — 集中在 `server.ts` 的請求入口，加單元測試、一支 E2E 腳本與 HTTP 契約文件；不動 core 與 schema  
 **風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；下游與瀏覽器實際送出的標頭尚未確認\
-**狀態**: 待核准
+**狀態**: 待實作
