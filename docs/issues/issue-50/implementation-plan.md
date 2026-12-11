@@ -40,7 +40,7 @@
 
 > SCN-001～SCN-010 都是 `待核准`（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後的步驟都要等對應的 Scenario 核准、相關 TBD 定案才可執行。步驟 1 只做探測、不寫產品程式，結果用來定案 TBD-5，可以在核准前執行，是否先跑由使用者決定。
 
-1. 📝 **步驟 1：`localhost` 相容性探測（首要驗證）**（支援 SCN-003；定案 TBD-5）
+1. ✅ **步驟 1：`localhost` 相容性探測（首要驗證）**（支援 SCN-003；定案 TBD-5）
    - 相依：無。
    - 產出：探測腳本放 `docs/issues/issue-50/probe/`；本步驟的證據段。
    - 內容：
@@ -53,6 +53,49 @@
      - 結果表：環境 × 呼叫端 × Node 版本的成功／失敗與錯誤碼。
      - 依結果更新 TBD-5：(a) 全部成功就改為 `不影響本次交付`；有任一失敗就停下，把選項與證據交給使用者決定，範圍改變的部分重新核准。
      - 限制照實記下：macOS 無法在本機與 CI 實測。
+   - 完成證據（2026-12-11，協調者指示在驗收劇本核准前執行；只有探測，沒有改產品程式）：
+     - **做法**：[probe/run-probe.sh](./probe/run-probe.sh)。
+       - 隔離：`bwrap --dev-bind / / --ro-bind {自訂 hosts} /etc/hosts`，只影響 bwrap 裡的行程，沒有改這台機器的 `/etc/hosts` 或系統設定。bwrap 沒有另開網路 namespace，bwrap 外起的伺服器在裡面連得到。
+       - 伺服器：[probe/probe-server.mjs](./probe/probe-server.mjs) 起最小的 `node:http` 伺服器，回應 `{local, remote}`，看得出實際走 IPv4 還是 IPv6。`v4` 模式只聽 `127.0.0.1`（改動後）；`dual` 模式聽 `::`（Node 預設 `ipv6Only=false`，等於改動前 `listen(port)` 的雙堆疊，作為對照組）。
+       - curl 與 fetch 連這個最小伺服器。fetch 用 [probe/client-fetch.mjs](./probe/client-fetch.mjs)，就是 SDK `MemoriaClient` 用的 Node 內建 `fetch`。
+       - adapter 這一格：探測腳本以現行程式（`main` 於 `deadc1c` 的 `dist/cli.mjs`）啟動 `memoria serve`，暫存 `MEMORIA_HOME`、只從 `127.0.0.1` 存取，並寫入一則種子決策。另起一個 `node:net` 轉發器，只在該模式的位址監聽，把連線原封轉給那個 serve。接著在 bwrap 裡執行 `memoria adapter claude-code --server http://localhost:{轉發器 port}` 送 `UserPromptSubmit`。所以實際走的是「adapter → SDK `MemoriaClient` → `fetch` → localhost 解析 → 只聽該位址的轉發器 → 現行 serve」。
+       - adapter 是 fail-open，連不上時也以 0 結束，所以判定成功的依據是輸出的 `additionalContext` 帶出種子決策。
+       - 所有 memoria 指令都清掉 `LIBSQL_URL`、`MEMORIA_EMBED_PROVIDER`、`MEMORIA_VECTOR_TIMEOUT_MS`、`MEMORIA_HOME` 後，再設暫存的 `MEMORIA_HOME` 與 `MEMORIA_ADAPTER_STATE_DIR`。
+     - **Node 版本**：22.20.0 是本機的 node。22.16.0 是官方 tarball `node-v22.16.0-linux-x64.tar.xz`，以 `SHASUMS256.txt` 驗過雜湊，解在 session 暫存區，沒有改全域環境。curl 是 8.18.0。
+     - **判準本身的對照**（解析順序，兩個 Node 版本結果相同）：
+       - 環境 (a)：hosts 為 `::1 localhost`、`127.0.0.1 localhost`。`getent ahosts localhost` 依序回 `::1`、`127.0.0.1`；`dns.lookup('localhost', {all: true})` 回 `["::1","127.0.0.1"]`，預設 lookup 回 `::1`。`defaultResultOrder` 是 `verbatim`，`net.getDefaultAutoSelectFamily()` 是 `true`。
+       - 環境 (b)：hosts 只有 `::1 localhost`。`getent` 只回 `::1`；`dns.lookup` all 回 `["::1"]`。
+       - 兩個環境都符合設計，探測結果有效。
+     - **結果表**（成功時列出伺服器看到的對端位址；失敗時列出錯誤碼與位址）：
+
+       | 環境 | 伺服器 | curl | fetch 22.16.0 | fetch 22.20.0 | adapter 22.16.0 | adapter 22.20.0 |
+       | --- | --- | --- | --- | --- | --- | --- |
+       | (a) `::1` 在前 | v4（只聽 127.0.0.1） | 成功，127.0.0.1（先試 `[::1]` 再試 `127.0.0.1`） | 成功，127.0.0.1 | 成功，127.0.0.1 | 成功 | 成功 |
+       | (b) 只有 `::1` | v4 | 成功，127.0.0.1（同上） | 失敗 `ECONNREFUSED ::1` | 失敗 `ECONNREFUSED ::1` | 失敗（輸出沒有 `additionalContext`） | 失敗（同左） |
+       | (a) | dual（對照組，聽 `::`） | 成功，`::1` | 成功，`::1` | 成功，`::1` | 成功 | 成功 |
+       | (b) | dual（對照組） | 成功，`::1` | 成功，`::1` | 成功，`::1` | 成功 | 成功 |
+
+     - **失敗對照組**（加 `--no-network-family-autoselection`，只試第一個位址）：
+       - (a) v4：fetch 在 22.16.0 與 22.20.0 都失敗，`TypeError`，`cause.code` 為 `ECONNREFUSED`，位址 `::1`；adapter 兩版都失敗，輸出只有 `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit"}}`。
+       - (a)、(b) dual：都成功。
+       - 所以同一個環境、同一個伺服器，探測能分辨「會退回 127.0.0.1」與「只試 `::1`」。(a) v4 的成功不是判準失效造成的綠燈。
+     - **轉發器紀錄**：
+       - v4 轉發器只收到 2 個連線，來自 `127.0.0.1`，就是 (a) 的兩個 adapter。(a) 失敗對照組與 (b) 的 adapter 連線都沒到達轉發器。
+       - dual 轉發器收到 8 個連線，全部來自 `::1`。
+     - **重現性**：完整跑了 3 輪，三輪的結果欄完全相同。
+       - 第 1、2 輪結束時，背景的 `memoria serve` 沒被關掉：它經 shell 函式背景化，`$!` 是子 shell 的 PID。兩個殘留行程已依 PID 個別關掉。
+       - 腳本改成直接以 `env` 啟動，第 3 輪結束後沒有殘留行程。
+     - **觀察**：
+       - Node 22.16.0 起，`fetch` 遇到 `::1` 被拒會退回 `127.0.0.1`。這是預設開啟的 `autoSelectFamily` 造成的；關掉它就只試第一個位址。
+       - curl 在 (b) 也成功，而且先試 `[::1]` 再試 `127.0.0.1`，可是 hosts 裡沒有 `127.0.0.1 localhost`。依 curl 的行為，`localhost` 由 curl 自己解析成兩個 loopback 位址，不讀 hosts。所以 curl 不能代表 Node 呼叫端的情況。
+       - (b) 的失敗是必然的：hosts 只把 `localhost` 對應到 `::1` 時，Node 沒有可以退回的 IPv4 位址。
+     - **限制**：
+       - macOS 沒有實測。它的預設 hosts 同時有兩個 `localhost`，相當於 (a)，但沒有在 macOS 上取得證據。
+       - 只測了 Linux glibc 經 `/etc/hosts` 解析的路徑；沒有測 systemd-resolved 或 DNS 回應 `localhost` 的情況。
+       - 只測了 Node 22，沒有測 Node 24。
+       - 呼叫端只測 claude-code adapter；codex、antigravity adapter 共用同一個 SDK 傳輸方式，沒有逐一測。
+       - 停用 `autoSelectFamily` 的使用者（`--no-network-family-autoselection` 或程式內 `net.setDefaultAutoSelectFamily(false)`）在 (a) 環境會連不上。
+     - **TBD-5 的結論**：依協調者指示暫不改狀態，待使用者核對證據後定案。
 2. 📝 **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
    - 相依：SCN-005、SCN-008、SCN-009 核准。
    - 產出：解析與 loopback 判斷函式；`tests/` 下的 `node:test` 單元測試。
@@ -107,7 +150,7 @@
 ## 檢查清單
 
 - [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案
-- [ ] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
+- [x] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
 - [ ] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
 - [ ] 每個會改變行為的步驟都有紅綠重構證據
 - [ ] 以 `localhost` 連線的既有腳本沒有改連線位址
