@@ -19,6 +19,8 @@
 
 ## 現況
 
+**現行 review**: review-3a34aa6.md
+
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
 | issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入） | `git log main --oneline --grep "issue-50" -- src/` | 已併入：`cb1d114`、`a01decb`；本分支已 rebase 到 `main` | 2026-12-11 |
