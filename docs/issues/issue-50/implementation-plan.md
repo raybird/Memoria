@@ -38,7 +38,7 @@
 
 ## 實作步驟
 
-> SCN-001～SCN-010 於 2026-12-11 核准（見 [README.md](./README.md#gherkin-核准紀錄)），TBD-1～TBD-4、TBD-6、TBD-7 已定案。TBD-5 的結論與 SCN-010 的增補（OPERATIONS 記 `localhost` 只解析到 `::1` 的已知限制）待使用者確認，步驟 5 先不寫這一段。TBD-8 決定另開 issue，不在本 issue 範圍。
+> SCN-001～SCN-010 於 2026-12-11 核准（見 [README.md](./README.md#gherkin-核准紀錄)），同日依 TBD-5 增補 SCN-010 的已知限制一行並重新核准。TBD-1～TBD-7 已定案；TBD-8 決定另開 issue，不在本 issue 範圍。
 
 1. ✅ **步驟 1：`localhost` 相容性探測（首要驗證）**（支援 SCN-003；定案 TBD-5）
    - 相依：無。
@@ -95,7 +95,7 @@
        - 只測了 Node 22，沒有測 Node 24。
        - 呼叫端只測 claude-code adapter；codex、antigravity adapter 共用同一個 SDK 傳輸方式，沒有逐一測。
        - 停用 `autoSelectFamily` 的使用者（`--no-network-family-autoselection` 或程式內 `net.setDefaultAutoSelectFamily(false)`）在 (a) 環境會連不上。
-     - **TBD-5 的結論**：協調者已獨立重現並確認證據屬實；結論與 SCN-010 的增補待使用者確認（見 README TBD-5）。
+     - **TBD-5 的結論**：2026-12-11 定案為不影響本次交付（見 README TBD-5）：預設 base URL 不改；只解析到 `::1` 的系統列為 OPERATIONS 的已知限制（SCN-010 增補）。協調者在 Node 22.20.0 獨立重現了 (a) 預設成功、(a) 關閉自動選擇失敗、(b) 失敗三格。
 2. 📝 **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
    - 相依：SCN-005、SCN-008、SCN-009 核准。
    - 產出：解析與 loopback 判斷函式；`tests/` 下的 `node:test` 單元測試。
@@ -127,6 +127,7 @@
    - 產出：README `## 涉及檔案` 的「文件」小節列出的檔案。
    - 完成判準：
      - `grep -n "localhost (default)" docs/OPERATIONS.md` 沒有結果；`grep -n "MEMORIA_HOST"` 在 SCN-010 列出的每個檔案都有結果；人工閱讀改寫的段落。
+     - OPERATIONS 有 `localhost` 只解析到 `::1` 的已知限制段落：`grep` 得到 `::1`、`autoSelectFamily`、`http://127.0.0.1:3917` 與 `--host ::1`，人工閱讀確認寫的是 SDK、adapter 這類 Node 呼叫端與替代做法（SCN-010 增補）。
      - 中英文版本內容一致。
      - `pnpm run release:docs-check` 通過。
 
@@ -143,13 +144,13 @@
 | SCN-007 | `test-http-api.sh`：三種位址的人類可讀輸出、`--json` 的 `host`、stderr 警告有無；`setup --serve` 的輸出 |
 | SCN-008 | 單元測試覆蓋格式錯誤；`test-http-api.sh` 端到端驗三列的結束碼、訊息與沒有監聽 |
 | SCN-009 | 單元測試覆蓋旗標拒絕與忽略環境變數；`scripts/test-ui-http.sh` 補端到端，既有 Host／Origin 斷言照跑 |
-| SCN-010 | 靜態檢查：步驟 5 的 grep、`release:docs-check` 與人工閱讀（不改變可觀察行為，記等價證據） |
+| SCN-010 | 靜態檢查：步驟 5 的 grep（含 OPERATIONS 的 `::1` 已知限制段落）、`release:docs-check` 與人工閱讀（不改變可觀察行為，記等價證據） |
 
 新斷言放在 `test-http-api.sh`：它屬 http-mcp 組，已經負責以 `serve` 啟動伺服器的 HTTP 行為，不必新增腳本、改 CI 與 `AGENTS.md` 測試清單。純函式放 `tests/**/*.test.ts`，由 `test:unit` 自動發現。
 
 ## 檢查清單
 
-- [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案（2026-12-11：Scenario 全部核准；TBD-5 待確認、TBD-8 待另開 issue）
+- [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案（2026-12-11：Scenario 全部核准，SCN-010 增補後重新核准；TBD-1～TBD-7 定案；TBD-8 待另開 issue）
 - [x] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
 - [ ] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
 - [ ] 每個會改變行為的步驟都有紅綠重構證據
