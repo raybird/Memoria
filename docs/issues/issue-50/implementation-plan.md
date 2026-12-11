@@ -10,7 +10,7 @@
 - 一般模式 `listen(port)` 不帶 host；UI 模式 `listen(port, '127.0.0.1')`，而且 `src/ui/router.ts` 要求 `req.socket.localAddress === '127.0.0.1'` 與 `Host === 127.0.0.1:<port>`，UI 換位址會整個回 403。
 - `startServer` 拋出的錯誤經 `src/cli.ts` 印成 `❌ 執行失敗: <message>`、以 1 結束。
 
-### 2. 設計方案（依 TBD-1～TBD-4、TBD-6 的建議；定案前不實作）
+### 2. 設計方案（TBD-1～TBD-4、TBD-6 於 2026-12-11 照建議定案）
 
 - **位址解析**：新增一個純函式，輸入 `--host` 的值、`MEMORIA_HOST` 的值與是否為 UI 模式，回傳 `{ host, source }`（`source` 為 `flag`／`env`／`default`），不合法時拋出指名值與來源的錯誤：
   - 一般模式：旗標 → 非空的 `MEMORIA_HOST` → `127.0.0.1`（TBD-1）。
@@ -38,7 +38,7 @@
 
 ## 實作步驟
 
-> SCN-001～SCN-010 都是 `待核准`（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後的步驟都要等對應的 Scenario 核准、相關 TBD 定案才可執行。步驟 1 只做探測、不寫產品程式，結果用來定案 TBD-5，可以在核准前執行，是否先跑由使用者決定。
+> SCN-001～SCN-010 於 2026-12-11 核准（見 [README.md](./README.md#gherkin-核准紀錄)），TBD-1～TBD-4、TBD-6、TBD-7 已定案。TBD-5 的結論與 SCN-010 的增補（OPERATIONS 記 `localhost` 只解析到 `::1` 的已知限制）待使用者確認，步驟 5 先不寫這一段。TBD-8 決定另開 issue，不在本 issue 範圍。
 
 1. ✅ **步驟 1：`localhost` 相容性探測（首要驗證）**（支援 SCN-003；定案 TBD-5）
    - 相依：無。
@@ -95,7 +95,7 @@
        - 只測了 Node 22，沒有測 Node 24。
        - 呼叫端只測 claude-code adapter；codex、antigravity adapter 共用同一個 SDK 傳輸方式，沒有逐一測。
        - 停用 `autoSelectFamily` 的使用者（`--no-network-family-autoselection` 或程式內 `net.setDefaultAutoSelectFamily(false)`）在 (a) 環境會連不上。
-     - **TBD-5 的結論**：依協調者指示暫不改狀態，待使用者核對證據後定案。
+     - **TBD-5 的結論**：協調者已獨立重現並確認證據屬實；結論與 SCN-010 的增補待使用者確認（見 README TBD-5）。
 2. 📝 **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
    - 相依：SCN-005、SCN-008、SCN-009 核准。
    - 產出：解析與 loopback 判斷函式；`tests/` 下的 `node:test` 單元測試。
@@ -149,7 +149,7 @@
 
 ## 檢查清單
 
-- [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案
+- [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案（2026-12-11：Scenario 全部核准；TBD-5 待確認、TBD-8 待另開 issue）
 - [x] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
 - [ ] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
 - [ ] 每個會改變行為的步驟都有紅綠重構證據

@@ -37,7 +37,7 @@
 
 ## 關鍵差異
 
-| 項目 | 變更前 | 變更後（依建議，待核准） |
+| 項目 | 變更前 | 變更後 |
 |------|--------|--------|
 | `serve` 一般模式的監聽位址 | 所有介面（`::` 或 `0.0.0.0`） | `127.0.0.1`；`--host` 或 `MEMORIA_HOST` 可改 |
 | `setup --serve` | 同上 | 同 `serve`，讀 `MEMORIA_HOST` |
@@ -181,20 +181,10 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 
 ## Gherkin 核准紀錄
 - **核准 commit**: `待提交`
-- **核准來源**: 2026-12-11 使用者決定（經協調者轉述）：預設綁定改為 `127.0.0.1`、新增 `--host` 與 `MEMORIA_HOST`、接受破壞性變更、走完整 issue 流程；驗收劇本待使用者核准
+- **核准來源**: 2026-12-11 使用者決定（經協調者轉述）：預設綁定改為 `127.0.0.1`、新增 `--host` 與 `MEMORIA_HOST`、接受破壞性變更、走完整 issue 流程
+- **核准來源**: 2026-12-11 使用者看過 SCN-001～SCN-010 的摘要與 TBD-1～TBD-8 的建議後回覆「核准都照建議」（經協調者轉述），涵蓋 SCN-001～SCN-010
 
-| Scenario | 核准日期 | 狀態 |
-|----------|---------|------|
-| SCN-001 | - | 待核准 |
-| SCN-002 | - | 待核准 |
-| SCN-003 | - | 待核准 |
-| SCN-004 | - | 待核准 |
-| SCN-005 | - | 待核准 |
-| SCN-006 | - | 待核准 |
-| SCN-007 | - | 待核准 |
-| SCN-008 | - | 待核准 |
-| SCN-009 | - | 待核准 |
-| SCN-010 | - | 待核准 |
+全部 Scenario 於 2026-12-11 核准
 
 ## 重構步驟概要
 任務清單在 [implementation-plan.md](./implementation-plan.md#實作步驟)。
@@ -211,24 +201,25 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | 優先順序與空值。建議：`--host` 旗標優先於 `MEMORIA_HOST`，再來是預設 `127.0.0.1`，與既有 `--port`、`MEMORIA_PORT`、3917 的順序一致；`MEMORIA_HOST` 為空字串時視同未設定（compose 檔常留空值），不報錯 | 待確認 | SCN-005 |
-| TBD-2 | `--ui` 與 `--host` 同時給時怎麼處理。選項：拒絕、忽略、允許。建議：明確給 `--host` 時拒絕並以 1 結束（UI router 寫死 Host 必須是 `127.0.0.1:port`，允許其他位址會讓 UI 整個回 403）；`MEMORIA_HOST` 對 `--ui` 不生效，UI 照舊只聽 `127.0.0.1`，免得容器環境的設定讓 `serve --ui` 無法啟動 | 待確認 | SCN-009 |
-| TBD-3 | 啟動輸出。建議三項都做：人類可讀訊息改印實際綁定位址（預設時是 `http://127.0.0.1:{port}`，不再印 `localhost`）；位址不是 loopback（`127.0.0.0/8` 與 `::1` 以外，包含 `0.0.0.0`、`::`）時在 stderr 印一行警告，`--json` 模式也印在 stderr，stdout 只放 JSON；`serve --json` 與 `setup --serve --json` 的 serve 步驟加 `host` 欄位（只增欄位，`check-installed-ui.mjs` 只讀 `port`，不受影響） | 待確認 | SCN-007 |
-| TBD-4 | 接受哪些位址與錯誤處理。建議：只接受 IP 字面值（`node:net` 的 `isIP` 不為 0），主機名稱（含 `localhost`）一律拒絕，避免 DNS 解析結果決定監聽位址；不合法時在監聽前以 1 結束，訊息指出值與來源；位址不在本機（`EADDRNOTAVAIL`）時改寫成指名位址的訊息，同樣以 1 結束，與既有 `EADDRINUSE` 的處理一致 | 待確認 | SCN-008 |
-| TBD-5 | `localhost` 先解析到 `::1` 時既有呼叫端連不連得上，等步驟 1 的實測。若 curl 或 Node `fetch` 有任一連不上，要擇一處理：SDK 與 adapter 的預設 base URL、文件範例改成 `http://127.0.0.1:3917`；或預設同時監聽 `127.0.0.1` 與 `::1`。建議等實測結果再決定，兩者都會擴大範圍、需要另行核准。`localhost` 只解析到 `::1` 的系統必然連不上 `127.0.0.1`，建議只在 OPERATIONS 記為已知限制並寫出改用 `--host ::1` 或 `127.0.0.1` 網址的做法 | 待確認 | SCN-003；可能新增範圍 |
-| TBD-6 | 其他啟動入口。建議：`service install` 產生的 unit 與 LaunchAgent 維持不帶 host，吃新預設（背景服務給本機 agent 用，loopback 正是要的行為），也不替 `service install` 加 `--host`；`setup --serve` 透過 `startServer` 讀 `MEMORIA_HOST`，不另加 `setup --host`（`setup` 雖有 `--port`，但需要開放位址的容器部署本來就以環境變數設定）；`Dockerfile` 不加 `ENV MEMORIA_HOST`，因為它的預設指令不啟動伺服器，改在 INSTALL 的 Container 段落說明 | 待確認 | SCN-002、SCN-006、SCN-010 |
-| TBD-7 | 發版層級（本輪不發版）。建議 major：`RELEASE.md`「Release Types」把破壞性的 CLI 行為變更歸為 major，而這次改的是 `serve` 的預設網路行為，`downstream-http-sidecar` 這類部署不改設定就會連不上。反方理由：舊行為與文件寫的「localhost (default)」不符，可以視為修正；過去也有把破壞性的 SDK 變更放在 minor 的例子（1.13.0 移除 `GeminiAdapter`）。發版時另需事先通知使用 `downstream-http-sidecar` 部署形態的下游 | 待確認 | 不影響本輪驗收；影響 CHANGELOG 的寫法與日後發版 |
-| TBD-8 | 一般 API 的 Origin／Content-Type 檢查：改成只聽 loopback 後，本機瀏覽器開的任何網頁仍可對它送跨來源寫入（例如 `Content-Type: text/plain` 的 POST `/v1/remember`，不觸發 CORS preflight）。建議另開 issue 追蹤，不納入本 issue：它會改變 HTTP 端點契約（拒絕某些現在接受的請求），需要盤點 SDK、adapter 與 `downstream-http-sidecar` 送出的標頭，風險與驗證方式都與綁定位址不同；本 issue 先把網路面縮到本機 | 待確認 | 範圍；若納入則新增 Scenario 與 HTTP 契約文件更新 |
-| TBD-9 | SCN-001～SCN-010 待核准，等 TBD-1～TBD-6 定案後確認寫法；TBD-5 若改變範圍，相關 Scenario 依結果修訂 | 待確認 | SCN-001～SCN-010 |
+| TBD-1 | 優先順序與空值。建議：`--host` 旗標優先於 `MEMORIA_HOST`，再來是預設 `127.0.0.1`，與既有 `--port`、`MEMORIA_PORT`、3917 的順序一致；`MEMORIA_HOST` 為空字串時視同未設定（compose 檔常留空值），不報錯 | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（旗標 → 非空的 `MEMORIA_HOST` → `127.0.0.1`；空字串視同未設定） | SCN-005 |
+| TBD-2 | `--ui` 與 `--host` 同時給時怎麼處理。選項：拒絕、忽略、允許。建議：明確給 `--host` 時拒絕並以 1 結束（UI router 寫死 Host 必須是 `127.0.0.1:port`，允許其他位址會讓 UI 整個回 403）；`MEMORIA_HOST` 對 `--ui` 不生效，UI 照舊只聽 `127.0.0.1`，免得容器環境的設定讓 `serve --ui` 無法啟動 | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（`--ui` 帶 `--host` 拒絕並以 1 結束；`--ui` 忽略 `MEMORIA_HOST`） | SCN-009 |
+| TBD-3 | 啟動輸出。建議三項都做：人類可讀訊息改印實際綁定位址（預設時是 `http://127.0.0.1:{port}`，不再印 `localhost`）；位址不是 loopback（`127.0.0.0/8` 與 `::1` 以外，包含 `0.0.0.0`、`::`）時在 stderr 印一行警告，`--json` 模式也印在 stderr，stdout 只放 JSON；`serve --json` 與 `setup --serve --json` 的 serve 步驟加 `host` 欄位（只增欄位，`check-installed-ui.mjs` 只讀 `port`，不受影響） | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（三項都做） | SCN-007 |
+| TBD-4 | 接受哪些位址與錯誤處理。建議：只接受 IP 字面值（`node:net` 的 `isIP` 不為 0），主機名稱（含 `localhost`）一律拒絕，避免 DNS 解析結果決定監聽位址；不合法時在監聽前以 1 結束，訊息指出值與來源；位址不在本機（`EADDRNOTAVAIL`）時改寫成指名位址的訊息，同樣以 1 結束，與既有 `EADDRINUSE` 的處理一致 | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（只接受 IP 字面值；`EADDRNOTAVAIL` 改寫成指名位址的訊息） | SCN-008 |
+| TBD-5 | `localhost` 先解析到 `::1` 時既有呼叫端連不連得上，等步驟 1 的實測。若 curl 或 Node `fetch` 有任一連不上，要擇一處理：SDK 與 adapter 的預設 base URL、文件範例改成 `http://127.0.0.1:3917`；或預設同時監聽 `127.0.0.1` 與 `::1`。建議等實測結果再決定，兩者都會擴大範圍、需要另行核准。`localhost` 只解析到 `::1` 的系統必然連不上 `127.0.0.1`，建議只在 OPERATIONS 記為已知限制並寫出改用 `--host ::1` 或 `127.0.0.1` 網址的做法 | 待確認：步驟 1 的證據見 [implementation-plan.md 步驟 1](./implementation-plan.md#實作步驟)，協調者已獨立重現並確認屬實：(a) `::1` 在前時 curl、Node 22.16.0 與 22.20.0 的 `fetch`、`memoria adapter` 都連得上 `127.0.0.1`；(b) 只有 `::1` 時 Node 呼叫端失敗。建議結論：SDK 與 adapter 的預設 base URL 不改；(b) 記為 OPERATIONS 的已知限制並寫出改用 `--host ::1` 或 `127.0.0.1` 網址的做法，這會在 SCN-010 增補一行（尚未寫入驗收劇本，目前的 SCN-010 照原文核准）。等使用者確認結論與 SCN-010 的增補 | SCN-003；可能新增範圍 |
+| TBD-6 | 其他啟動入口。建議：`service install` 產生的 unit 與 LaunchAgent 維持不帶 host，吃新預設（背景服務給本機 agent 用，loopback 正是要的行為），也不替 `service install` 加 `--host`；`setup --serve` 透過 `startServer` 讀 `MEMORIA_HOST`，不另加 `setup --host`（`setup` 雖有 `--port`，但需要開放位址的容器部署本來就以環境變數設定）；`Dockerfile` 不加 `ENV MEMORIA_HOST`，因為它的預設指令不啟動伺服器，改在 INSTALL 的 Container 段落說明 | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（`service install`、`Dockerfile` 不改，不加 `setup --host`，`setup --serve` 經 `startServer` 讀 `MEMORIA_HOST`） | SCN-002、SCN-006、SCN-010 |
+| TBD-7 | 發版層級（本輪不發版）。建議 major：`RELEASE.md`「Release Types」把破壞性的 CLI 行為變更歸為 major，而這次改的是 `serve` 的預設網路行為，`downstream-http-sidecar` 這類部署不改設定就會連不上。反方理由：舊行為與文件寫的「localhost (default)」不符，可以視為修正；過去也有把破壞性的 SDK 變更放在 minor 的例子（1.13.0 移除 `GeminiAdapter`）。發版時另需事先通知使用 `downstream-http-sidecar` 部署形態的下游 | 已解決：2026-12-11 使用者回覆「核准都照建議」，發版層級定為 major；本輪不發版，`CHANGELOG.md` 的 `[Unreleased]` 照 Breaking 寫 | 不影響本輪驗收；影響 CHANGELOG 的寫法與日後發版 |
+| TBD-8 | 一般 API 的 Origin／Content-Type 檢查：改成只聽 loopback 後，本機瀏覽器開的任何網頁仍可對它送跨來源寫入（例如 `Content-Type: text/plain` 的 POST `/v1/remember`，不觸發 CORS preflight）。建議另開 issue 追蹤，不納入本 issue：它會改變 HTTP 端點契約（拒絕某些現在接受的請求），需要盤點 SDK、adapter 與 `downstream-http-sidecar` 送出的標頭，風險與驗證方式都與綁定位址不同；本 issue 先把網路面縮到本機 | 待確認：2026-12-11 使用者決定另開 issue 追蹤、不納入本 issue（預定 issue-51，由協調者建立，尚未建立）；開好後改為 `不影響本次交付` 並寫上編號 | 範圍；若納入則新增 Scenario 與 HTTP 契約文件更新 |
+| TBD-9 | SCN-001～SCN-010 待核准，等 TBD-1～TBD-6 定案後確認寫法；TBD-5 若改變範圍，相關 Scenario 依結果修訂 | 已解決：2026-12-11 使用者回覆「核准都照建議」，SCN-001～SCN-010 照目前寫法核准 | SCN-001～SCN-010 |
 
 ## Timeline
 
 | 日期 | 異動 |
 |------|------|
 | 2026-12-11 | 建立 issue：協調者實測 `serve` 監聽所有介面、區網可連；使用者決定預設改 `127.0.0.1` 並新增 `--host`、`MEMORIA_HOST`，接受破壞性變更；驗收劇本與 TBD-1～TBD-9 待確認 |
+| 2026-12-11 | 使用者回覆「核准都照建議」：SCN-001～SCN-010 核准；TBD-1～TBD-4、TBD-6、TBD-7（major）、TBD-9 解決；TBD-8 決定另開 issue（尚未建立）；TBD-5 待使用者確認結論與 SCN-010 的增補 |
 
 ---
 **建立日期**: 2026-12-11  
 **分級**: Medium — `server.ts`、`serve`、`setup` 三個檔案加測試與文件，邏輯直觀，不動 core 與 schema  
 **風險**: High — 安全邊界、對下游部署的破壞性變更，以及 `localhost` 先解析到 `::1` 時的相容性未實測\
-**狀態**: 待核准
+**狀態**: 實作中
