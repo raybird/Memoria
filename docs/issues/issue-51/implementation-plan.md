@@ -85,7 +85,7 @@
      - 依結果回報已定案的 TBD-1～TBD-3 前提是否仍成立；不成立時交給使用者裁決。
      - 限制照實記下：只測 Chrome；Firefox、Safari 沒測。
    - **證據（2026-12-11）**：
-     - 被測狀態：產品程式為 `dc85987`（與 `main` 的 `deadc1c` 相同，步驟 1 不改產品程式），探測腳本為本步驟提交的 `docs/issues/issue-51/probe/`。記錄伺服器不是 `memoria serve`，是 `probe/capture-server.mjs`：只記標頭、回 200、不送 CORS 標頭。
+     - 被測狀態：產品程式與 `main` 的 `deadc1c` 相同（探測當時的提交是 `dc85987`，rebase 到 `38dcf83` 之後是 `2cde384`；步驟 1 不改產品程式），探測腳本為本步驟提交的 `docs/issues/issue-51/probe/`。記錄伺服器不是 `memoria serve`，是 `probe/capture-server.mjs`：只記標頭、回 200、不送 CORS 標頭。
      - 命令（repo 根目錄，輸出目錄是 scratchpad 下新建的空目錄）：`env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME -u MEMORIA_HOST NODE_22_16={官方 tarball 解出的 v22.16.0 node} bash docs/issues/issue-51/probe/run-probe.sh {輸出目錄}`，exit 0。腳本自己設定暫存 `MEMORIA_HOME`；記錄伺服器綁 `127.0.0.1`，以 `$!` 取得 PID 並與伺服器自報的 PID 比對後才繼續，結束時以 PID 關掉。
      - 環境：Node v22.16.0（官方 tarball，SHASUMS256 雜湊相符）與 v22.20.0；curl 8.18.0；Google Chrome 159.0.8154.58 headless，每次用新建的 `--user-data-dir`，`--host-resolver-rules` 只放行 `localhost`、`127.0.0.1` 與對到 `127.0.0.1` 的 `evil.example`，其他名稱一律解析失敗，`--no-proxy-server`。
      - 判準對照：curl 手動加 `Origin: https://evil.example` 的請求在紀錄中看得到 `https://evil.example`（下表第一列），`summarize.mjs` 印出「OK 所有判準成立」。
@@ -132,7 +132,7 @@
      - 實作要注意的發現：Node 內建 `fetch`（undici）會送 `Sec-Fetch-Mode: cors`；Chrome 對 `http://evil.example` 這種非安全來源完全不送 `Sec-Fetch-*`。兩者都說明一般模式不能沿用 `--ui` router 的 `Sec-Fetch-Site` 判斷，核准的規則也沒有用到它。
      - 限制：只測 Chrome 159 headless，Firefox、Safari 沒測。攻擊頁在本機 port，沒有測公開網站對 loopback 的請求（Chrome 的 Local Network Access 可能另外阻擋或要求權限，本 issue 不依賴它）。`downstream-http-sidecar` 只重現寫法，沒有擷取下游本身的請求；它的 Host（服務名稱加 `:3917`）依 TBD-4 由連線網址決定，沒有探測。adapter 只測 claude-code 的 `UserPromptSubmit`，codex、antigravity 走同一個 SDK。
      - 殘留行程：每次 Chrome 結束後以新建的 profile 路徑檢查 `ps`，兩次都是「（無）」；探測結束後以 `capture-server.mjs`、`sdk-call.mts`、`node-http-call.mjs`、輸出目錄名稱檢查 `ps`，沒有殘留。
-2. 📝 **步驟 2：請求檢查的純函式**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007 的判斷部分）
+2. ✅ **步驟 2：請求檢查的純函式**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007 的判斷部分）
    - 相依：步驟 1；issue-50 已併入 `main` 且本分支已 rebase（TBD-1～TBD-3、TBD-5 與相關 Scenario 已於 2026-12-11 核准）。
    - 產出：`checkRequest` 純函式；`tests/` 下的 `node:test` 單元測試。
    - 完成判準：
@@ -140,7 +140,15 @@
      - 紅燈：單元測試因目標行為失敗，不是 import 錯誤。
      - 測試覆蓋：`Origin` 有、無、`null`；SCN-004 的五個 Host；SCN-006 的四種 Content-Type；沒有 body 的 POST。期望值是寫死的字面值。
      - `pnpm run check`、`pnpm run test:unit` 通過。
-3. 📝 **步驟 3：接進 `createServer` 與端到端測試**（SCN-001～SCN-004、SCN-006～SCN-008）
+   - **證據（2026-12-11）**：
+     - rebase：本分支先 rebase 到 `0c81919`（issue-50 併入後），完成實作後再 rebase 到 `38dcf83`。三個文件提交的內容與 rebase 前逐一 `git diff` 為空，驗收劇本區塊與原核准版本相同，所以核准 commit 映射為 `2cde384`（原 `dc85987`），`e4b9543`、`66bc41a` 分別對應原 `1b04e74`、`8235db9`。
+     - GitNexus impact（repo `Memoria`，索引停在 `deadc1c`，不含 issue-50 新增的 symbol）：`createServer` upstream 風險 LOW，直接呼叫者 `startServer`（另有一筆 confidence 0.5 的 `scripts/ui-browser-fixture.mts`，實際是它自己的 `http.createServer`，不是本函式）；`startServer` upstream 風險 LOW，呼叫者是 `registerServeCommand`、`registerSetupCommand`、`scripts/ui-http-driver.mts`。`createServer` 的簽章沒有改，這三個呼叫者都不用改。
+     - 產出：`src/server.ts` 的 `checkRequest`、`requestHasBody`（判斷有沒有 body 只看 `Content-Length` 與 `Transfer-Encoding`，不讀 body）；`tests/request-guard.test.ts` 19 項。期望值是 SCN 的字面值與步驟 1 擷取到的實際標頭值。
+     - 紅燈：先讓 `checkRequest` 一律回 `null`、`requestHasBody` 一律回 `false`（等於改動前沒有任何檢查），`node --import tsx --test tests/request-guard.test.ts` exit 1，19 項中 11 項失敗，都是 `AssertionError`（預期 403 或 415 卻得到放行、`Content-Length: 95` 判成沒有 body）；通過的 8 項都是「應該放行」的案例。不是 import 錯誤。
+     - 綠燈：實作後同一個命令 exit 0，19 項全過；`pnpm run check` 通過。全套 `pnpm run test:unit` 見步驟 4。
+     - 重構：code-simplify 檢視後沒有要改的地方（三條規則各一個 if、兩個小輔助函式，沒有重複），記 no-op，最終狀態的綠燈見步驟 4 與 rebase 後的重跑。
+     - 與計畫的差異：計畫的輸入「綁定位址是否為 loopback」由呼叫端算好傳入（欄位 `checkHost`），`port` 也一併傳入，因為 Host 要比對伺服器自己的 port。Host 沒帶 port 時視為 80（HTTP 的預設 port）；名稱比對不分大小寫。這兩點是「本機名稱加 port」的實作細節，沒有改變核准的規則。
+3. ✅ **步驟 3：接進 `createServer` 與端到端測試**（SCN-001～SCN-004、SCN-006～SCN-008）
    - 相依：步驟 2。
    - 產出：`src/server.ts`（視 TBD-2 另改 `src/cli/commands/serve.ts`）；`scripts/test-http-api.sh` 新增「cross-origin guard」段落。
    - 完成判準：
@@ -150,7 +158,28 @@
      - SCN-008 以 issue-50 的 `--host 0.0.0.0` 啟動。
      - SCN-003 不放進 CI：在本機以 headless Chrome 跑步驟 1 的攻擊頁，對實作後的伺服器重跑，記錄三個請求都回 403、狀態沒變。CI 沒有瀏覽器 job，這一項是手動證據，在 README 揭露。
      - mutation：拿掉 Origin 檢查，SCN-001 與 SCN-002 必須失敗。
-4. 📝 **步驟 4：既有回歸**（SCN-005）
+   - **證據（2026-12-11）**：
+     - 實作：`createServer` 在路由比對前呼叫 `checkRequest`，被拒時 `req.resume()` 丟掉 body 後以既有 `sendError()` 回 `{ok:false,error}`。綁定位址與 port 在每個請求時從 `server.address()` 讀，`isLoopbackHost`（issue-50）判斷是否 loopback。
+     - 與計畫的差異：計畫寫「`startServer` 已解析位址，傳一個布林或位址給 `createServer`」，並視 TBD-2 改 `src/cli/commands/serve.ts`。實際改成在 `createServer` 內讀實際監聽中的 socket，`createServer` 與 `startServer` 的簽章、`serve.ts`、`setup.ts`、`scripts/ui-http-driver.mts` 都不用改，而且 Host 檢查跟著真正監聽的位址走（例如 `serve --host ::1` 讀到 `::1`、`0.0.0.0` 讀到 `0.0.0.0`）。
+     - 外迴圈紅燈：新段落在改動前的產品程式上跑（當時 `checkRequest` 是上面的空殼，沒有接進 `createServer`），`bash scripts/test-http-api.sh` exit 1，停在「✗ SCN-001: 應回 403，實際 200」。第一次跑時停在 issue-50 段落的「監聽行程不是剛啟動的 PID」，原因是 worktree 沒有 `dist/`，`./cli` 改經 pnpm 與 tsx 啟動，`$!` 不是 node 本身；先 `pnpm run build` 再跑（CI 也是先 build），與本 issue 無關。
+     - 綠燈：實作並 `pnpm run build` 後，`bash scripts/test-http-api.sh` exit 0，issue-51 段落輸出：
+       - SCN-001：403、`{ok:false,error}` 說明 cross-origin，telemetry 筆數不變；不帶 Origin 的同一個 recall 會加一筆。
+       - SCN-002：remember、sources、recall outcome、wiki build（`Origin: null`、沒有 body）、wiki file-query、repos（`Origin: http://localhost:8080`）、summary dismiss 七列都回 403 且狀態不變；每列接著送不帶 Origin 的同一個請求，狀態都有變（判準看得出寫入）。
+       - SCN-004：Host `evil.example:P`、`127.0.0.1.nip.io:P` 回 403，`localhost:P`、`127.0.0.1:P`、`[::1]:P` 回 200；另加 `memoria:P` 回 403，作為 SCN-008 的對照。
+       - SCN-006：`application/json` 與 `application/json; charset=utf-8` 回 200；`text/plain` 與沒有 Content-Type 回 415，stats 不變。
+       - SCN-007：沒有 Origin、Content-Type 與 body 的 POST `/v1/wiki/build` 回 200。
+       - SCN-008：`--host 0.0.0.0` 時 Host `memoria:P` 的 GET `/v1/health` 回 200，帶 Origin 的 POST `/v1/remember` 回 403。
+     - 第一次綠燈跑時 SCN-002 的 dismiss 列報「sync 之後沒有 pending 摘要」：tag 建在登記之前，登記時的歷史掃描已經看過它。改成登記之後再建 commit 與 tag，sync 才產生 pending 的 release 摘要。這是測試資料的修正，斷言沒有改。
+     - mutation（每次只關掉一條規則、重新 build，跑單元測試與 `test-http-api.sh`，跑完還原，`cmp` 確認 `src/server.ts` 與原檔相同）：
+       - 拿掉 Origin 檢查：單元測試 5 項失敗；E2E 停在「✗ SCN-001: 應回 403，實際 415」（Origin 不擋了，改由 Content-Type 擋）。再用去掉 SCN-001 區塊的暫存副本跑，停在「✗ SCN-002 remember: 應回 403，實際 200」。SCN-001 與 SCN-002 都會失敗。
+       - 拿掉 Host 檢查：單元測試 4 項失敗；E2E 停在「✗ SCN-004 Host evil.example:P: 應回 403，實際 200」。
+       - 拿掉 Content-Type 檢查：單元測試 1 項失敗；E2E 停在「✗ SCN-006 text/plain: 應回 415，實際 200」。
+       - Host 檢查一律開啟（不看綁定位址）：單元測試不受影響（`requestFacts` 沒有單元測試）；E2E 先停在 issue-50 的「✗ SCN-004: http://LAN_IP:P/v1/health 應回 200，實際 403」，用去掉 issue-50 SCN 區塊的暫存副本跑則停在「✗ SCN-008 Host memoria:P: 應回 200，實際 403」。
+     - SCN-003 與 DNS rebinding（手動，CI 沒有 Chrome）：`docs/issues/issue-51/probe/run-browser-check.sh` 起一個真的 `memoria serve`（預設 127.0.0.1、暫存 `MEMORIA_HOME`），`browser-check.mjs` 以 headless Chrome 159 開步驟 1 的攻擊頁，再開 `http://evil.example:P/v1/brief`（`--host-resolver-rules` 對到 127.0.0.1）並在那份文件裡以同源 `fetch` 讀寫。伺服器回的狀態碼從 Chrome 的 net log 讀（no-cors 與 iframe 表單的結果 JavaScript 看不到）。前後比對 `/v1/stats` 的 sessions、events 與 knowledge 目錄的檔案和修改時間。
+       - 改動前（`src/server.ts` 暫時換回 `main` 的版本並 build）：exit 1。三種跨來源寫入、rebinding 的導覽、GET 與 POST 全部 `HTTP/1.1 200 OK`；rebinding 頁讀到 `/v1/brief` 的內容；stats 從 `0/0` 變 `3/0`，wiki 頁面被重建、多了 `Daily/2026-12-11.md`。
+       - 改動後：exit 0。六個請求全部 `HTTP/1.1 403 Forbidden`（跨來源三個帶 `Origin: http://127.0.0.1:Q`；rebinding 的導覽與 GET 沒有 Origin，被 Host 檢查擋下；rebinding 的 POST 帶 `Origin: http://evil.example:P`）；rebinding 頁的 GET 讀到的是 403 的錯誤訊息；stats 維持 `0/0`，knowledge 目錄的檔案與修改時間完全相同。
+       - 兩次 Chrome 都自己結束，以 profile 路徑檢查 `ps` 沒有殘留；`memoria serve` 以 PID 關掉。
+4. ✅ **步驟 4：既有回歸**（SCN-005）
    - 相依：步驟 3。
    - 產出：本步驟的證據段。
    - 完成判準：
@@ -158,13 +187,32 @@
      - 沒有修改任何既有腳本送出的請求標頭；有腳本被擋就停下回報，不改測試遷就規則。
      - SDK 與三個 adapter 由 `test-claude-code-adapter`、`test-codex-adapter`、`test-antigravity-adapter`、`test-http-api` 覆蓋。
      - 推上分支跑 CI 不在本輪範圍，留到推送時補。
-5. 📝 **步驟 5：常青文件、CHANGELOG 與回連**（SCN-009）
+   - **證據（2026-12-11）**：
+     - 全套回歸（實作完成、`main` 於 `0c81919` 時的工作區；環境變數依 M-4 以 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME -u MEMORIA_HOST` 清掉），每一項 exit 0：
+       - static：`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`、`bash -n install.sh`。`pnpm run release:docs-check` 在改完文件後另跑，見步驟 5。
+       - core：`test-pure-functions`、`test-smoke`、`test-cli-memory`、`test-memory-attributes`、`test-brief-scope`、`test-migrations`、`test-prune`、`test-utility-ranking`、`test-bootstrap`、`test-setup-onboarding`。
+       - adapters：`test-adapter-runtime`、`test-claude-code-adapter`、`test-codex-adapter`、`test-antigravity-adapter`、`test-utility-shadow`。
+       - wiki：`test-wiki-ingest`、`test-wiki-build`、`test-wiki-query-fileback`、`test-wiki-lint`。
+       - http-mcp：`test-memory-browser`、`test-ui-http`、`test-http-api`、`test-mcp-e2e`、`test-vector-recall`。
+       - repo：`test-repo-git-exec`、`test-repo-registry`、`test-repo-sync`、`test-repo-events`、`test-repo-summary`、`test-repo-promotion`、`test-repo-edge`、`test-repo-noninvasive`。
+       - npm-install（Linux）：`test-installer-platform`、`test-service-manager`、`test-npm-install`。
+       - release：`pnpm run release:package`、`test-no-clone-install`。
+     - rebase 到 `38dcf83`（只改 `docs/issues/issue-50/README.md`）之後重跑：`pnpm run build`、`pnpm run check` exit 0；`pnpm run test:unit` exit 0，65 項全過（既有 46 項加本 issue 19 項）；`bash scripts/test-http-api.sh` exit 0，issue-51 段落輸出與上面相同；`pnpm run release:docs-check` exit 0。
+     - 沒有修改任何既有腳本送出的請求標頭：`scripts/test-http-api.sh` 只在檔頭註解加一行、在 issue-50 段落之後新增 issue-51 段落，其他腳本沒有改。
+     - 既有呼叫端對實作後真的 `memoria serve` 實跑（`probe/check-callers.sh`，exit 0）：curl 照根目錄 `AGENTS.md` 的範例送 POST `/v1/remember`、POST `/v1/recall`、GET `/v1/health` 與沒有 body 的 POST `/v1/wiki/build` 都 ok；SDK `MemoriaClient` 在 Node 22.16.0 與 22.20.0 的 remember、recall、health 都 ok；`downstream-http-sidecar` 寫法的重現在兩個版本都是三個 200；`memoria adapter claude-code` 與 `codex` 的 `UserPromptSubmit` 都帶出 curl 寫入的記憶。`antigravity` 的 hook 事件不同，由 `test-antigravity-adapter` 覆蓋。`sdk-call.mts` 與 `node-http-call.mjs` 本步驟改成檢查回應（ok 或 200），步驟 1 對擷取伺服器跑時同樣成立。
+5. ✅ **步驟 5：常青文件、CHANGELOG 與回連**（SCN-009）
    - 相依：步驟 3；TBD-7 定案影響 CHANGELOG 寫法。
    - 產出：README `## 涉及檔案` 的「文件」小節列出的檔案；本 issue README 概述裡指向 issue-50 的文字改成相對連結。
    - 完成判準：
      - `grep -n "403\|415"` 在 `docs/API.md` 與 `.zh-TW.md` 的一般模式段落有結果；人工閱讀改寫的段落。
      - 中英文內容一致。
      - `pnpm run release:docs-check` 通過。
+   - **證據（2026-12-11，靜態檢查，不改變可觀察行為）**：
+     - 更新的文件：`docs/API.md` 與 `docs/API.zh-TW.md` 新增「Requests the server refuses／伺服器會拒絕的請求」一節（三條規則、狀態碼、`error` 開頭、檢查順序、非 loopback 綁定不檢查 Host、非瀏覽器呼叫端不需修改的條件）；根目錄 `AGENTS.md`「HTTP API (Phase 1)」段補一段；`docs/OPERATIONS.md`「HTTP server exposure」新增「Browser cross-origin requests and DNS rebinding」，寫明防護、非 loopback 綁定時的殘餘風險（issue-50 TBD-12 指定由本 issue 補上）、反向代理的 Host 與 Origin、只測過 Chrome；`CHANGELOG.md` `[Unreleased]` 的 Changed 加一筆 Breaking、Compatibility and upgrade 加一筆，issue-50 的文字沒有動。各檔的最後驗證行補上本次日期與範圍。
+     - `grep -n "403\|415" docs/API.md docs/API.zh-TW.md`：兩檔新節的三列表格各有 `403`、`403`、`415`（第 63～65 行）。
+     - 中英文對照閱讀新節，內容一致。
+     - `pnpm run release:docs-check` exit 0（「Release doc sync check passed for v2.0.0」）。
+     - README 概述與「與 issue-50 的關係」改成連到 `../issue-50/README.md`。
 
 ## 測試策略
 
@@ -172,11 +220,11 @@
 | --- | --- |
 | SCN-001 | `scripts/test-http-api.sh` cross-origin guard 段落：重現協調者的實測請求，斷言 403 與 telemetry 筆數不變 |
 | SCN-002 | 同一段落逐列送出、前後比對狀態；判斷規則另由單元測試覆蓋 |
-| SCN-003 | 手動證據：headless Chrome 跑攻擊頁（步驟 1 的探測、步驟 3 的重跑）；CI 沒有瀏覽器 job |
+| SCN-003 | 手動證據：headless Chrome 跑攻擊頁（步驟 1 的探測、步驟 3 以 `probe/run-browser-check.sh` 對改動前後的真伺服器各跑一次）；CI 沒有瀏覽器 job |
 | SCN-004 | 單元測試覆蓋五個 Host；`test-http-api.sh` 以 `-H 'Host: ...'` 端到端驗 403 與 200 |
 | SCN-005 | 步驟 1 的標頭擷取；步驟 4 的 CI Parity 全套回歸 |
-| SCN-006 | 單元測試覆蓋四種 Content-Type；`test-http-api.sh` 端到端驗 `text/plain` 回 415（TBD-3 採用時） |
-| SCN-007 | `test-http-api.sh` 既有的 `POST /v1/wiki/build`（沒有 Content-Type）照樣通過 |
+| SCN-006 | 單元測試覆蓋四種 Content-Type；`test-http-api.sh` 端到端驗四種 Content-Type 的 200 與 415 |
+| SCN-007 | `test-http-api.sh` 既有的 `POST /v1/wiki/build`（沒有 Content-Type）照樣通過，issue-51 段落另有一次明確斷言 |
 | SCN-008 | `test-http-api.sh` 以 `--host 0.0.0.0` 啟動另一個伺服器，Host 為服務名稱時回 200、帶 Origin 時回 403 |
 | SCN-009 | 靜態檢查：步驟 5 的 grep、`release:docs-check` 與人工閱讀（不改變可觀察行為，記等價證據） |
 
@@ -185,10 +233,10 @@
 ## 檢查清單
 
 - [x] SCN-001～SCN-009 已核准，TBD-1～TBD-5 已定案，TBD-4 有答案或使用者明確接受沒有答案
-- [ ] issue-50 已併入 `main`，本分支已 rebase
+- [x] issue-50 已併入 `main`，本分支已 rebase
 - [x] 步驟 1 的判準對照（手動 `Origin` 記得到）有記錄
-- [ ] 改 `createServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
-- [ ] 每個會改變行為的步驟都有紅綠重構證據
-- [ ] 既有腳本沒有為了遷就規則而改請求標頭
-- [ ] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
-- [ ] 本輪不推送、不合併、不發版
+- [x] 改 `createServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`（worktree 不在索引內，`detect_changes` 回 0 不算證據，改以 `git diff --stat main...HEAD` 核對範圍）
+- [x] 每個會改變行為的步驟都有紅綠重構證據
+- [x] 既有腳本沒有為了遷就規則而改請求標頭
+- [x] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
+- [x] 本輪不推送、不合併、不發版

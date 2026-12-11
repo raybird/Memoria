@@ -7,7 +7,7 @@
 
 `memoria serve` 一般模式（不帶 `--ui`）的 HTTP API 不檢查任何請求標頭。issue-50 把預設監聽位址縮到 `127.0.0.1` 之後，其他機器連不進來了，但這台機器的瀏覽器仍然連得到：使用者開著的任何網頁都能對 `http://localhost:3917` 送跨來源的寫入請求。寫進記憶的內容之後會被 agent 當成脈絡讀進去（recall、brief、hooks 的 `additionalContext`），所以這是一條把外部內容注入 agent 的路徑。
 
-本 issue 來自 issue-50 的 TBD-8。issue-50 在分支 `issue-50-serve-loopback-default` 上，尚未併入 `main`，所以這裡先以文字指向它，併入後補上相對連結（實作計畫步驟 5）。2026-12-11 使用者把 issue-50 TBD-8 定案為「另開 issue 追蹤」（經協調者轉述），本 issue 回應該項。
+本 issue 來自 [issue-50](../issue-50/README.md) 的 TBD-8。2026-12-11 使用者把 issue-50 TBD-8 定案為「另開 issue 追蹤」（經協調者轉述），本 issue 回應該項。
 
 目標：讓瀏覽器裡的網頁無法透過一般模式 HTTP API 寫入或讀出記憶，同時讓 repo 內的既有呼叫端（SDK、adapter、hooks、測試腳本、文件範例）不改標頭就能照常使用。
 
@@ -21,7 +21,7 @@
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入，本分支 rebase 後從步驟 2 繼續） | `git log main --oneline --grep "issue-50" -- src/` | 沒有輸出：尚未併入；實作提交只在分支 `issue-50-serve-loopback-default` | 2026-12-11 |
+| issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入） | `git log main --oneline --grep "issue-50" -- src/` | 已併入：`cb1d114`、`a01decb`；本分支已 rebase 到 `main` | 2026-12-11 |
 
 ## 調查結果
 
@@ -54,8 +54,8 @@
 
 ## 與 issue-50 的關係
 
-- 兩個 issue 都改 `src/server.ts`。本 issue 的 Host 檢查需要知道伺服器綁在 loopback 還是明確指定的其他位址（TBD-2），這個資訊由 issue-50 的位址解析提供。
-- 建議順序：issue-50 先併入 `main`，本 issue 的分支再 rebase 到它上面實作。issue-50 是本 issue 實作步驟 2 之後的前置條件；步驟 1 的探測不改產品程式，不受限制。
+- 兩個 issue 都改 `src/server.ts`。本 issue 的 Host 檢查需要知道伺服器綁在 loopback 還是明確指定的其他位址（TBD-2），這個判斷沿用 [issue-50](../issue-50/README.md) 的 `isLoopbackHost`，位址取自實際監聽的 socket。
+- 順序：issue-50 先併入 `main`（2026-12-11，實作提交 `a01decb`、`cb1d114`），本 issue 的分支再 rebase 到它上面實作步驟 2 以後。
 - 兩者都是破壞性變更。建議在同一個版本發布，下游只需要調整一次（TBD-7）。
 
 ## 關鍵差異
@@ -72,15 +72,15 @@
 
 ```text
 src/
-├── server.ts              # 可改：createServer 的路由前加請求檢查；在 issue-50 之上實作
-├── cli/commands/serve.ts  # 視 TBD-2：把綁定位址傳給檢查（issue-50 已改過此檔）
+├── server.ts              # 已改：checkRequest、requestHasBody 與 createServer 的路由前檢查；綁定位址取自 server.address()
 ├── ui/router.ts           # 不可觸及：只作對照
 ├── sdk.ts、adapter/       # 不改：已送 application/json、不送 Origin（步驟 1 確認）
 └── core/                  # 不可觸及
 tests/
-└── 請求檢查的單元測試     # 新增：Origin、Host、Content-Type 判斷（檔名由 execute-task 定）
+└── request-guard.test.ts  # 新增：Origin、Host、Content-Type 判斷的單元測試
 scripts/
-└── test-http-api.sh       # 可改：新增跨來源與 Host 檢查段落
+└── test-http-api.sh       # 已改：新增 issue-51 cross-origin guard 段落
+docs/issues/issue-51/probe/ # 探測與手動證據腳本（步驟 1 的標頭擷取、SCN-003 的 Chrome、SCN-005 的呼叫端）
 ```
 
 ### 文件（依 `docs/agents/project.md`「HTTP 端點契約」列）
@@ -184,8 +184,8 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `dc85987`
-- **核准來源**: 2026-12-11 協調者向使用者提問「issue-51 的驗收條件與待確認事項是否核准？」，附九條劇本的重點、「照文件的建議核准」的建議與 `downstream-http-sidecar` 標頭的調查結果，使用者回覆「51 核准」：核准 SCN-001～SCN-009（依 `1b04e74` 的寫法），TBD-1～TBD-8 照各列建議解決（經協調者轉述）
+- **核准 commit**: `2cde384`
+- **核准來源**: 2026-12-11 協調者向使用者提問「issue-51 的驗收條件與待確認事項是否核准？」，附九條劇本的重點、「照文件的建議核准」的建議與 `downstream-http-sidecar` 標頭的調查結果，使用者回覆「51 核准」：核准 SCN-001～SCN-009（依 `e4b9543` 的寫法），TBD-1～TBD-8 照各列建議解決（經協調者轉述）
 
 全部 Scenario 於 2026-12-11 核准
 
@@ -208,6 +208,9 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
   - Chrome 三種請求都帶非本機 `Origin` 的紀錄。
   - 一個對照組證明擷取器記得到 `Origin`：以 curl 手動加上 `Origin` 標頭的請求，紀錄中要看得到它。
   - TBD-4 有答案，或使用者明確接受在沒有答案的情況下推進。
+- **CI 上的覆蓋**（2026-12-11）：
+  - CI 會跑：`tests/request-guard.test.ts`（static job 與 min-node-smoke 的 `test:unit`），以及 `scripts/test-http-api.sh` 的 issue-51 段落（http-mcp 組，Ubuntu）。這一段沿用 issue-50 段落的 `ss` 與綁定輔助函式，不需要瀏覽器；SCN-008 以 curl 帶 `Host: memoria:P` 打 127.0.0.1 模擬容器服務名稱，不需要特定網路介面。
+  - CI 不會跑：SCN-003 的瀏覽器情境與 DNS rebinding 的瀏覽器模擬，因為 CI 沒有 Chrome。這兩項靠本機手動證據：`probe/run-browser-check.sh`，改動前後各跑一次，結果記在實作計畫步驟 3。SCN-005 的 Node 22.16.0 SDK 呼叫同樣是本機手動證據（`probe/check-callers.sh`，步驟 4）；CI 的 min-node-smoke 只跑 `test:unit` 與 `test-smoke`。
 
 ## 待確認事項
 
@@ -233,4 +236,4 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 **建立日期**: 2026-12-11  
 **分級**: Medium — 集中在 `server.ts` 的請求入口，加單元測試、一支 E2E 腳本與 HTTP 契約文件；不動 core 與 schema  
 **風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；呼叫端與 Chrome 實際送出的標頭已由步驟 1 確認，風險等級不變\
-**狀態**: 等待 issue-50 併入 main
+**狀態**: 待審查

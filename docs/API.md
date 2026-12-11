@@ -2,7 +2,7 @@
 
 **English** ｜ [繁體中文](API.zh-TW.md) · [README](../README.md)
 
-Last verified: 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11.
+Last verified: 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11; the refused requests against the issue-51 source on 2026-12-11.
 
 This is the local HTTP interface. See the [Install Guide](INSTALL.md) for startup and background service options.
 
@@ -53,6 +53,20 @@ Launch: `memoria serve` (port 3917, override via `MEMORIA_PORT`). It listens on 
 | `POST` | `/v1/repos/:ref/summaries/dismiss` | Skip pending summaries by `{types}`; ones already in recall are skipped (`skipped_promoted`) |
 
 All responses use the `MemoriaResult<T>` envelope (`evidence[]`, `confidence`, `latency_ms`).
+
+### Requests the server refuses
+
+Before routing, plain `serve` (not `--ui`) refuses the requests a web page could send from a browser on this machine, so a page you have open cannot write or read memory (issue-51):
+
+| Request | Status | `error` starts with |
+|---|---|---|
+| Any `Origin` header, on every method and path (`Origin: null` included). Browsers add it to every cross-origin request that can write, and to same-origin `POST`s | `403` | `Forbidden: cross-origin request rejected` |
+| Server bound to a loopback address (the default `127.0.0.1`, or `::1`): a `Host` other than `localhost`, `127.0.0.1` or `[::1]` with the server's port. A DNS-rebinding page sends its own domain here. A request without `Host` passes | `403` | `Forbidden: Host header` |
+| `POST` with a body whose `Content-Type` is missing or is not `application/json` (parameters such as `; charset=utf-8` are fine). A `POST` without a body, such as `/v1/wiki/build`, needs no `Content-Type` | `415` | `Unsupported Media Type` |
+
+The checks run in that order, before the body is read, and a refused request changes nothing. The response is `{ok: false, error}` without `meta`, like the existing `400`, `404` and `413`. When the server is bound to a non-loopback address (`--host 0.0.0.0` or `MEMORIA_HOST`), the `Host` check is off because other containers connect by service name; the `Origin` and `Content-Type` checks still apply. [Operations](OPERATIONS.md#http-server-exposure) covers the remaining risk.
+
+A caller outside a browser needs no change when it sends no `Origin` header, connects through `http://localhost:<port>`, `http://127.0.0.1:<port>` or `http://[::1]:<port>` (the client then sends a matching `Host`), and sends JSON bodies as `application/json`. The SDK, `memoria adapter` and its hooks, and the curl examples in these docs all do.
 
 `top_k` — in the body of `POST /v1/recall` and `POST /v1/wiki/file-query`, and as the `GET /v1/brief` query param — must be an integer from 1 to 100; a number outside that range or a non-integer is `400` naming `top_k` and the range, the same rule as the CLI's `--top-k` (a body value that is not a number fails the type check first, also `400`). Omitting it keeps the endpoint's default.
 

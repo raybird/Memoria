@@ -1,6 +1,6 @@
 # Operations Guide
 
-Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27; HTTP server exposure (bind address, `--host`, `MEMORIA_HOST`, the `::1` limitation) against the issue-50 source on 2026-12-11.
+Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27; HTTP server exposure (bind address, `--host`, `MEMORIA_HOST`, the `::1` limitation) against the issue-50 source on 2026-12-11, and its browser cross-origin and DNS-rebinding guard against the issue-51 source on 2026-12-11.
 
 ## Runtime Health Commands
 
@@ -600,6 +600,38 @@ MEMORIA_HOST=0.0.0.0 memoria serve --port 3917  # environment (also read by setu
   inside its own container.
 - `memoria serve --ui` always listens on `127.0.0.1`: it refuses `--host` and ignores `MEMORIA_HOST`.
 - `memoria service install` writes no host, so the service follows the `127.0.0.1` default.
+
+#### Browser cross-origin requests and DNS rebinding
+
+Listening on `127.0.0.1` keeps other machines out, but a web page open in a browser on this machine can
+still reach `http://localhost:3917`. Whatever it writes into memory is later read by agents as context
+(recall, brief, the hooks' `additionalContext`), and `POST /v1/sources` makes the server read any local
+file it can open. Plain `serve` therefore refuses, before routing (issue-51; status codes and messages in
+[API](API.md#requests-the-server-refuses)):
+
+- any request with an `Origin` header (`403`): browsers add it to every cross-origin request that can
+  write, including no-cors `fetch` and form posts, while the SDK, `memoria adapter` and curl never send it;
+- while bound to a loopback address, a `Host` other than `localhost`, `127.0.0.1` or `[::1]` with the
+  server's port (`403`). A DNS-rebinding page has the browser treat the attacker's domain as this server,
+  and its same-origin `GET`s (`/v1/brief`, `/v1/repos/{ref}/summaries/pending?with_diff=true`) carry no
+  `Origin`, only that domain in `Host`;
+- a `POST` body without `Content-Type: application/json` (`415`), so any cross-origin write would need a
+  CORS preflight, which the server never answers.
+
+Remaining risk, which these checks do not cover:
+
+- **Bound to a non-loopback address** (`--host 0.0.0.0`, `MEMORIA_HOST`), the `Host` check is off so that
+  other containers can connect by service name. A DNS-rebinding page in a browser that can reach that
+  address can then read memory with `GET`; its writes are still refused, because they carry `Origin`.
+  Expose the API only on a network where nobody browses, such as a container network, or behind a
+  reverse proxy that enforces access control.
+- A reverse proxy in front of a loopback-bound server must send `Host` as `127.0.0.1:<port>` or
+  `localhost:<port>` of the Memoria server and must not forward the browser's `Origin`; otherwise its
+  requests get `403`.
+- There is still no authentication: any local program that is not a browser can read and write memory.
+- The browser behaviour was measured with Chrome 159 only (issue-51 step 1 and the step-3 rerun);
+  Firefox and Safari were not measured. The checks rely on browsers sending `Origin` on cross-origin
+  writes and the real host name in `Host`, which the Fetch and HTTP standards require.
 
 #### Known limitation: `localhost` that resolves only to `::1`
 
