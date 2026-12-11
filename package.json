@@ -58,7 +58,7 @@
     "release:publish": "bash scripts/release.sh publish"
   },
   "dependencies": {
-    "commander": "^14.0.1",
+    "commander": "^15.1.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
