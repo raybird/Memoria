@@ -22,7 +22,7 @@ function post(path, payload) {
             },
             (res) => {
                 res.resume()
-                res.on('end', resolve)
+                res.on('end', () => resolve(res.statusCode))
             }
         )
         req.on('error', reject)
@@ -30,7 +30,12 @@ function post(path, payload) {
     })
 }
 
-await post('/v1/remember', { timestamp: '2026-12-11T00:00:00Z', project: 'probe', summary: 'node:http', events: [] })
-await post('/v1/recall', { query: 'probe', top_k: 1 })
-await (await fetch(new URL('/v1/health', baseUrl))).text()
-console.log(`node-http-call ${process.version}: done`)
+const statuses = {
+    remember: await post('/v1/remember', { timestamp: '2026-12-11T00:00:00Z', project: 'probe', summary: 'node:http', events: [] }),
+    recall: await post('/v1/recall', { query: 'probe', top_k: 1 }),
+    health: (await fetch(new URL('/v1/health', baseUrl))).status
+}
+// issue-51 步驟 4：對真的 memoria serve 跑時三個都必須是 200（被防護擋下會是 403 或 415）。
+const ok = Object.values(statuses).every((s) => s === 200)
+console.log(`node-http-call ${process.version}: ${JSON.stringify(statuses)} ${ok ? 'all 200' : 'FAILED'}`)
+if (!ok) process.exit(1)

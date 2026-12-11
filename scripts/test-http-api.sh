@@ -3,6 +3,7 @@
 #   GET /v1/sessions/:id/summary, POST/GET /v1/sources, POST /v1/wiki/build,
 #   POST /v1/wiki/file-query, POST /v1/wiki/lint — plus their 400/404 error paths.
 # Also covers the address `serve` binds (issue-50: 127.0.0.1 by default, --host / MEMORIA_HOST).
+# Also covers the plain-mode request guard (issue-51: Origin / Host -> 403, non-JSON body -> 415).
 # Also covers the SDK read methods behind these routes (summarizeSession, listSources).
 
 set -euo pipefail
@@ -490,5 +491,147 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' 
 [ "$CODE" = 403 ] || { echo "  ✗ SCN-009 Origin 防護: 應回 403，實際 $CODE"; exit 1; }
 bind_stop
 echo "  --ui --host 被拒（結束碼 1）；MEMORIA_HOST=0.0.0.0 時 --ui 仍只聽 127.0.0.1:$P，Host 與 Origin 不符回 403"
+
+# ---------------------------------------------------------------------------------------------------
+# issue-51: plain-mode guard against browser cross-origin requests and DNS rebinding. Any Origin → 403;
+# while bound to loopback, a Host that is not localhost / 127.0.0.1 / [::1] with the server port → 403;
+# a POST with a body whose Content-Type is not application/json → 415. Each refused write is compared
+# with the state it would have changed, and every state probe is then shown to move under the same
+# request without Origin, so "unchanged" can never come from a probe that does not move.
+echo "[http] issue-51 cross-origin guard"
+GUARD_HOME="$TMP_DIR/guard-home"
+MEMORIA_HOME="$GUARD_HOME" "$ROOT_DIR/cli" init >/dev/null
+BPORT=$((BPORT + 1)); GP=$BPORT
+bind_start guard "$GP" env -u MEMORIA_HOST MEMORIA_HOME="$GUARD_HOME" "$ROOT_DIR/cli" serve --port "$GP"
+G="http://127.0.0.1:$GP"
+EVIL='https://evil.example'
+GBODY="$TMP_DIR/guard.body"
+code_of() { curl -s -o "$GBODY" -w '%{http_code}' --max-time 10 "$@" || true; }
+expect_code() { local want="$1" label="$2" got; shift 2; got=$(code_of "$@"); [ "$got" = "$want" ] || { echo "  ✗ $label: 應回 $want，實際 $got"; cat "$GBODY"; echo; exit 1; }; }
+expect_refusal() { node -e "
+const d=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
+if(d.ok!==false||typeof d.error!=='string') throw new Error('不是 {ok:false,error}：'+JSON.stringify(d));
+if(!new RegExp(process.argv[2],'i').test(d.error)) throw new Error('error 沒有說明 '+process.argv[2]+'：'+d.error);
+if('meta' in d) throw new Error('拒絕的回應不應有 meta');
+" "$GBODY" "$1" || { echo "  ✗ $2"; exit 1; }; }
+gdb() { node -e "const D=require('$ROOT_DIR/scripts/lib/sqlite.cjs');const db=new D('$GUARD_HOME/.memory/sessions.db',{readonly:true});const r=db.prepare(process.argv[1]).get();db.close();process.stdout.write(r?String(Object.values(r)[0]):'')" "$1"; }
+gjson() { curl -sf "$G$1" | node -e "const d=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(String((${2})(d)))"; }
+stats_now() { gjson /v1/stats "d=>d.data.sessions+'/'+d.data.events"; }
+knowledge_now() { node -e "
+const fs=require('fs'),path=require('path');const out=[];
+const walk=(dir)=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name);if(e.isDirectory())walk(p);else out.push(path.relative(process.argv[1],p)+'@'+fs.statSync(p).mtimeMs)}};
+walk(process.argv[1]);process.stdout.write(out.sort().join(','))" "$GUARD_HOME/knowledge"; }
+same() { [ "$2" = "$3" ] || { echo "  ✗ $1: 被拒的請求改變了狀態（前「$2」，後「$3」）"; exit 1; }; }
+moved() { [ "$2" != "$3" ] || { echo "  ✗ $1: 對照組沒有改變狀態，這個判準看不出寫入（值「$2」）"; exit 1; }; }
+
+echo "[http] issue-51 SCN-001 協調者實測過的跨來源請求被拒"
+BEFORE=$(gdb "SELECT COUNT(*) FROM recall_telemetry")
+expect_code 403 SCN-001 -X POST "$G/v1/recall" -H "Origin: $EVIL" -H 'Content-Type: text/plain' -d '{"query":"guard","top_k":1}'
+expect_refusal 'cross-origin' "SCN-001 錯誤訊息"
+same SCN-001 "$BEFORE" "$(gdb "SELECT COUNT(*) FROM recall_telemetry")"
+expect_code 200 "SCN-001 對照" -X POST "$G/v1/recall" -H 'Content-Type: application/json' -d '{"query":"guard","top_k":1}'
+moved "SCN-001 對照" "$BEFORE" "$(gdb "SELECT COUNT(*) FROM recall_telemetry")"
+echo "  403、{ok:false,error} 說明 cross-origin，telemetry 筆數不變；不帶 Origin 的同一個 recall 會加一筆"
+
+echo "[http] issue-51 SCN-002 每個寫入端點都拒絕帶 Origin 的請求，且沒有留下寫入"
+REMEMBER51='{"project":"guard","summary":"guard session","events":[{"event_type":"DecisionMade","timestamp":"2026-12-11T00:00:00Z","content":{"decision":"guard write"}}]}'
+BEFORE=$(stats_now)
+expect_code 403 "SCN-002 remember" -X POST "$G/v1/remember" -H "Origin: $EVIL" -H 'Content-Type: application/json' -d "$REMEMBER51"
+same "SCN-002 remember" "$BEFORE" "$(stats_now)"
+expect_code 200 "SCN-002 remember 對照" -X POST "$G/v1/remember" -H 'Content-Type: application/json' -d "$REMEMBER51"
+moved "SCN-002 remember 對照" "$BEFORE" "$(stats_now)"
+echo "  remember：sessions/events 不變（對照組會變）"
+
+printf '# Guard Note\n\nissue-51 source.\n' > "$TMP_DIR/guard-note.md"
+SRC51="{\"filePath\":\"$TMP_DIR/guard-note.md\",\"title\":\"Guard Note\"}"
+BEFORE=$(gjson /v1/sources "d=>d.data.length")
+expect_code 403 "SCN-002 sources" -X POST "$G/v1/sources" -H "Origin: $EVIL" -H 'Content-Type: application/json' -d "$SRC51"
+same "SCN-002 sources" "$BEFORE" "$(gjson /v1/sources "d=>d.data.length")"
+expect_code 200 "SCN-002 sources 對照" -X POST "$G/v1/sources" -H 'Content-Type: application/json' -d "$SRC51"
+moved "SCN-002 sources 對照" "$BEFORE" "$(gjson /v1/sources "d=>d.data.length")"
+echo "  sources：清單不變（對照組會變）"
+
+RID51=$(curl -sf -X POST "$G/v1/recall" -H 'Content-Type: application/json' -d '{"query":"guard write","mode":"keyword"}' | node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync(0,'utf8')).meta.recall_id||''))")
+[ -n "$RID51" ] || { echo "  ✗ SCN-002 outcome: recall 沒有回 recall_id"; exit 1; }
+UTIL51="SELECT COALESCE(utility_score,'none')||'/'||COALESCE(outcome_kind,'none') FROM recall_telemetry WHERE id='$RID51'"
+BEFORE=$(gdb "$UTIL51")
+expect_code 403 "SCN-002 outcome" -X POST "$G/v1/recall/$RID51/outcome" -H "Origin: $EVIL" -H 'Content-Type: application/json' -d '{"signal":"reuse","utility_score":0.9}'
+same "SCN-002 outcome" "$BEFORE" "$(gdb "$UTIL51")"
+expect_code 200 "SCN-002 outcome 對照" -X POST "$G/v1/recall/$RID51/outcome" -H 'Content-Type: application/json' -d '{"signal":"reuse","utility_score":0.9}'
+moved "SCN-002 outcome 對照" "$BEFORE" "$(gdb "$UTIL51")"
+echo "  recall outcome：utility 不變（對照組會變）"
+
+expect_code 200 "SCN-002 wiki build 前置" -X POST "$G/v1/wiki/build"
+BEFORE=$(knowledge_now)
+expect_code 403 "SCN-002 wiki build" -X POST "$G/v1/wiki/build" -H 'Origin: null'
+same "SCN-002 wiki build" "$BEFORE" "$(knowledge_now)"
+expect_code 200 "SCN-002 wiki build 對照" -X POST "$G/v1/wiki/build"
+moved "SCN-002 wiki build 對照" "$BEFORE" "$(knowledge_now)"
+echo "  wiki build（Origin: null、沒有 body）：wiki 頁面的修改時間不變（對照組會變）"
+
+FQ51='{"query":"guard write","title":"Guard Brief","kind":"synthesis"}'
+BEFORE=$(knowledge_now)
+expect_code 403 "SCN-002 file-query" -X POST "$G/v1/wiki/file-query" -H "Origin: $EVIL" -H 'Content-Type: application/json' -d "$FQ51"
+same "SCN-002 file-query" "$BEFORE" "$(knowledge_now)"
+expect_code 200 "SCN-002 file-query 對照" -X POST "$G/v1/wiki/file-query" -H 'Content-Type: application/json' -d "$FQ51"
+moved "SCN-002 file-query 對照" "$BEFORE" "$(knowledge_now)"
+echo "  wiki file-query：wiki 頁面不變（對照組會變）"
+
+REPO51="$TMP_DIR/guard-repo"; git init -q "$REPO51"
+git -C "$REPO51" -c user.name=memoria-test -c user.email=test@memoria.local commit -q --allow-empty -m "init guard"
+REPOADD51="{\"path\":\"$REPO51\",\"name\":\"guard51\"}"
+BEFORE=$(gjson /v1/repos "d=>d.data.length")
+expect_code 403 "SCN-002 repos" -X POST "$G/v1/repos" -H 'Origin: http://localhost:8080' -H 'Content-Type: application/json' -d "$REPOADD51"
+same "SCN-002 repos" "$BEFORE" "$(gjson /v1/repos "d=>d.data.length")"
+expect_code 200 "SCN-002 repos 對照" -X POST "$G/v1/repos" -H 'Content-Type: application/json' -d "$REPOADD51"
+moved "SCN-002 repos 對照" "$BEFORE" "$(gjson /v1/repos "d=>d.data.length")"
+echo "  repos（Origin: http://localhost:8080）：清單不變（對照組會變）"
+
+# A tag created after registration gives the next sync a pending release summary to dismiss.
+git -C "$REPO51" -c user.name=memoria-test -c user.email=test@memoria.local commit -q --allow-empty -m "guard work"
+git -C "$REPO51" -c user.name=memoria-test -c user.email=test@memoria.local tag -a v0.5.1 -m "release 0.5.1"
+expect_code 200 "SCN-002 dismiss 前置 sync" -X POST "$G/v1/repos/guard51/sync" -H 'Content-Type: application/json' -d '{}'
+SUM51=$(gdb "SELECT id FROM git_summaries WHERE status='pending' ORDER BY id LIMIT 1")
+[ -n "$SUM51" ] || { echo "  ✗ SCN-002 dismiss: sync 之後沒有 pending 摘要可用"; exit 1; }
+STATUS51="SELECT status FROM git_summaries WHERE id='$SUM51'"
+BEFORE=$(gdb "$STATUS51")
+expect_code 403 "SCN-002 dismiss" -X POST "$G/v1/repos/guard51/summaries/$SUM51/dismiss" -H "Origin: $EVIL"
+same "SCN-002 dismiss" "$BEFORE" "$(gdb "$STATUS51")"
+expect_code 200 "SCN-002 dismiss 對照" -X POST "$G/v1/repos/guard51/summaries/$SUM51/dismiss"
+moved "SCN-002 dismiss 對照" "$BEFORE" "$(gdb "$STATUS51")"
+echo "  summary dismiss：摘要狀態維持 $BEFORE（對照組變成 $(gdb "$STATUS51")）"
+
+echo "[http] issue-51 SCN-004 綁在 loopback 時，Host 不是本機名稱的請求被拒"
+for ROW in "evil.example:$GP|403" "127.0.0.1.nip.io:$GP|403" "localhost:$GP|200" "127.0.0.1:$GP|200" "[::1]:$GP|200" "memoria:$GP|403"; do
+    H51="${ROW%%|*}"; WANT51="${ROW#*|}"
+    expect_code "$WANT51" "SCN-004 Host $H51" -H "Host: $H51" "$G/v1/brief"
+    [ "$WANT51" = 200 ] || expect_refusal 'Host' "SCN-004 Host $H51 錯誤訊息"
+    echo "  Host $H51 -> $WANT51"
+done
+
+echo "[http] issue-51 SCN-006 有 body 的寫入要求 JSON 的 Content-Type"
+expect_code 200 "SCN-006 application/json" -X POST "$G/v1/remember" -H 'Content-Type: application/json' -d "$REMEMBER51"
+expect_code 200 "SCN-006 application/json; charset=utf-8" -X POST "$G/v1/remember" -H 'Content-Type: application/json; charset=utf-8' -d "$REMEMBER51"
+BEFORE=$(stats_now)
+expect_code 415 "SCN-006 text/plain" -X POST "$G/v1/remember" -H 'Content-Type: text/plain' -d "$REMEMBER51"
+expect_refusal 'Content-Type' "SCN-006 text/plain 錯誤訊息"
+expect_code 415 "SCN-006 沒有 Content-Type" -X POST "$G/v1/remember" -H 'Content-Type:' -d "$REMEMBER51"
+expect_refusal 'Content-Type' "SCN-006 沒有 Content-Type 錯誤訊息"
+same "SCN-006 415" "$BEFORE" "$(stats_now)"
+echo "  application/json 與帶 charset 回 200；text/plain 與沒有 Content-Type 回 415，沒有寫入"
+
+echo "[http] issue-51 SCN-007 沒有 body 的 POST 不需要 Content-Type"
+expect_code 200 SCN-007 -X POST "$G/v1/wiki/build"
+echo "  POST /v1/wiki/build（沒有 Origin、Content-Type 與 body）-> 200"
+bind_stop
+
+echo "[http] issue-51 SCN-008 綁到非 loopback 位址時不檢查 Host，Origin 檢查照舊"
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start guard08 "$P" env -u MEMORIA_HOST MEMORIA_HOME="$GUARD_HOME" "$ROOT_DIR/cli" serve --host 0.0.0.0 --port "$P"
+expect_code 200 "SCN-008 Host memoria:$P" -H "Host: memoria:$P" "http://127.0.0.1:$P/v1/health"
+expect_code 403 "SCN-008 Origin" -X POST "http://127.0.0.1:$P/v1/remember" -H "Host: memoria:$P" -H "Origin: $EVIL" -H 'Content-Type: application/json' -d "$REMEMBER51"
+expect_refusal 'cross-origin' "SCN-008 錯誤訊息"
+bind_stop
+echo "  --host 0.0.0.0：Host memoria:$P 的 GET /v1/health -> 200；帶 Origin 的 POST /v1/remember -> 403（loopback 綁定時同一個 Host 回 403，見 SCN-004）"
 
 echo "[http] ok"
