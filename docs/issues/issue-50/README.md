@@ -25,7 +25,7 @@
 
 | 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
 |---|---|---|---|
-| 推送 main 後 GitHub CI（ubuntu-latest）的結果，看 http-mcp 組（含 test-http-api 的 issue-50 段落）與 npm-install 組（TBD-10） | `gh run list --branch main --workflow CI --limit 1` | 尚未推送，沒有 CI 結果；結果出來後由協調者回填 | 2026-12-11 |
+| 推送 main 後 GitHub CI（ubuntu-latest）的結果，看 http-mcp 組（含 test-http-api 的 issue-50 段落）與 npm-install 組（TBD-10） | `gh run list --branch main --workflow CI --limit 1` | run 48811450502（main 於 0c81919）success，十個工作全部 success；http-mcp 組的紀錄有 issue-50 SCN-001、SCN-002、SCN-004～SCN-009 各段與最後的 `[http] ok`，SCN-007 的 `::1` 列實際執行 | 2026-12-11 |
 
 ## 調查結果
 
@@ -221,7 +221,7 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 | TBD-7 | 發版層級（本輪不發版）。建議 major：`RELEASE.md`「Release Types」把破壞性的 CLI 行為變更歸為 major，而這次改的是 `serve` 的預設網路行為，`downstream-http-sidecar` 這類部署不改設定就會連不上。反方理由：舊行為與文件寫的「localhost (default)」不符，可以視為修正；過去也有把破壞性的 SDK 變更放在 minor 的例子（1.13.0 移除 `GeminiAdapter`）。發版時另需事先通知使用 `downstream-http-sidecar` 部署形態的下游 | 已解決：2026-12-11 使用者回覆「核准都照建議」，發版層級定為 major；本輪不發版，`CHANGELOG.md` 的 `[Unreleased]` 照 Breaking 寫 | 不影響本輪驗收；影響 CHANGELOG 的寫法與日後發版 |
 | TBD-8 | 一般 API 的 Origin／Content-Type 檢查：改成只聽 loopback 後，本機瀏覽器開的任何網頁仍可對它送跨來源寫入（例如 `Content-Type: text/plain` 的 POST `/v1/remember`，不觸發 CORS preflight）。建議另開 issue 追蹤，不納入本 issue：它會改變 HTTP 端點契約（拒絕某些現在接受的請求），需要盤點 SDK、adapter 與 `downstream-http-sidecar` 送出的標頭，風險與驗證方式都與綁定位址不同；本 issue 先把網路面縮到本機 | 不影響本次交付：2026-12-11 使用者決定另開 issue 追蹤、不納入本 issue。追蹤：issue-51（`docs/issues/issue-51/`，本機分支 `issue-51-serve-cross-origin-guard` 的提交 `1b04e74`，驗收劇本待核准，尚未合併、未推送），它的概述以文字回連本項；issue-51 合併後可改成相對連結 | 範圍；若納入則新增 Scenario 與 HTTP 契約文件更新 |
 | TBD-9 | SCN-001～SCN-010 待核准，等 TBD-1～TBD-6 定案後確認寫法；TBD-5 若改變範圍，相關 Scenario 依結果修訂 | 已解決：2026-12-11 使用者回覆「核准都照建議」，SCN-001～SCN-010 照目前寫法核准 | SCN-001～SCN-010 |
-| TBD-10 | review-d720e28 的 SHOULD FIX（需決策）：計畫步驟 4 寫「推上分支跑 CI 留到推送時補，並在 README 揭露」，README 沒有揭露。SCN-001 的區網 IPv4 位址段落與 SCN-007 的 `::1` 列依賴 runner 有非 loopback 的 IPv4、IPv6 loopback 與 `ss`，只在本機 Linux 跑過，沒有在 GitHub CI（ubuntu-latest）跑過 | 不影響本次交付：2026-12-11 協調者問「issue-50 的『CI 尚未驗證』怎麼記？建議在 README 待確認事項補一列，推送時看 CI 結果」，使用者回覆「照建議合併後推送」，採審查的選項 A。理由：整段在本機 Linux 跑綠，reviewer 也在改動前的程式上獨立重現紅燈，CI 只是換一台 Linux。追蹤：無後續 issue；推送 main 後看 CI 的 http-mcp 組與 npm-install 組，查證命令與結果記在 `## 現況` 的外部狀態列，由協調者回填 | SCN-001、SCN-007 缺 CI 上的證據 |
+| TBD-10 | review-d720e28 的 SHOULD FIX（需決策）：計畫步驟 4 寫「推上分支跑 CI 留到推送時補，並在 README 揭露」，README 沒有揭露。SCN-001 的區網 IPv4 位址段落與 SCN-007 的 `::1` 列依賴 runner 有非 loopback 的 IPv4、IPv6 loopback 與 `ss`，只在本機 Linux 跑過，沒有在 GitHub CI（ubuntu-latest）跑過 | 不影響本次交付：2026-12-11 協調者問「issue-50 的『CI 尚未驗證』怎麼記？建議在 README 待確認事項補一列，推送時看 CI 結果」，使用者回覆「照建議合併後推送」，採審查的選項 A。理由：整段在本機 Linux 跑綠，reviewer 也在改動前的程式上獨立重現紅燈，CI 只是換一台 Linux。追蹤：無後續 issue；推送 main 後看 CI 的 http-mcp 組與 npm-install 組，查證命令與結果記在 `## 現況` 的外部狀態列，由協調者回填。2026-12-11 回填：CI run 48811450502 全部通過，http-mcp 組在 ubuntu-latest 實際跑過 SCN-001 的區網位址段落與 SCN-007 的 `::1` 列 | SCN-001、SCN-007 缺 CI 上的證據 |
 | TBD-11 | review-d720e28 的 NICE TO HAVE：implementation-plan 檢查清單第一項仍未打勾、內文寫「TBD-8 待另開 issue」；測試策略表寫 SCN-009 在 `scripts/test-ui-http.sh` 補端到端，實際放在 `test-http-api.sh` | 不影響本次交付：2026-12-11 協調者轉述：顧問依使用者 2026-12-11 的委派決定，本次不修。追蹤：無。implementation-plan 是審查後的凍結內容，改了要重審；現況已由 README 的 TBD-8 與計畫步驟 3 證據段（說明 SCN-009 改放的原因）正確記錄，過時的只是勾選與策略表的文字 | 無 |
 | TBD-12 | review-d720e28 的 NICE TO HAVE：OPERATIONS 寫只監聽 127.0.0.1 後其他機器與容器連不進來，但沒提本機瀏覽器開的網頁仍可跨來源寫入、以 DNS rebinding 讀回應 | 不影響本次交付：2026-12-11 協調者轉述：顧問依使用者 2026-12-11 的委派決定，本次不修。追蹤：issue-51（分支 `issue-51-serve-cross-origin-guard`），它的涉及檔案已列 OPERATIONS「HTTP server exposure」補瀏覽器跨來源與 DNS rebinding 的防護與殘餘風險，概述回連本 issue 的 TBD-8 | 無 |
 | TBD-13 | review-d720e28 的 NICE TO HAVE：`setup --serve` 遇到不合法的 `MEMORIA_HOST` 時，要等前面的步驟跑完才在 serve 步驟以結束碼 1 結束，`--json` 沒有 serve 失敗的那一行 | 不影響本次交付：2026-12-11 協調者轉述：顧問依使用者 2026-12-11 的委派決定，本次不修。追蹤：無。這與既有 `EADDRINUSE` 的處理方式一致，結束碼 1 與指出值和來源的 stderr 訊息都在；SCN-008 只規範 `serve` | 無 |
@@ -238,6 +238,7 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 | 2026-12-11 | 顧問依使用者 2026-12-11 的委派決定（使用者已定案「另開 issue」，建立與回填屬於執行）：TBD-8 回填 issue-51（分支 issue-51-serve-cross-origin-guard，提交 1b04e74），改為不影響本次交付；metadata 的風險理由更正為步驟 1 已實測，等級維持 High |
 | 2026-12-11 | 完整範圍獨立審查 review-d720e28.md：PASS，SHOULD FIX 一項（需決策）、NICE TO HAVE 五項 |
 | 2026-12-11 | 協調者問「issue-50 的『CI 尚未驗證』怎麼記？建議在 README 待確認事項補一列，推送時看 CI 結果」與「要不要合併並推送？建議順序 zod、issue-50、dependabot.yml，各自 rebase 後快轉進 main」，使用者回覆「照建議合併後推送」：SHOULD FIX 採選項 A 記為 TBD-10，同意合併並推送；NICE TO HAVE 五項由顧問依使用者 2026-12-11 的委派決定本次不修（TBD-11～TBD-15）；狀態改為已完成 |
+| 2026-12-11 | 推送 main 後 GitHub CI run 48811450502（main 於 0c81919）十個工作全部通過，回填 TBD-10 的去向與 `## 現況` |
 
 ---
 **建立日期**: 2026-12-11  
