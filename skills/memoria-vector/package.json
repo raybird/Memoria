@@ -8,6 +8,6 @@
     "@libsql/client": "^0.17.2"
   },
   "devDependencies": {
-    "@huggingface/transformers": "^4.2.0"
+    "@huggingface/transformers": "^4.3.2"
   }
 }
