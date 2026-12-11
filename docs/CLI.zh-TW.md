@@ -2,7 +2,7 @@
 
 [English](CLI.md) ｜ **繁體中文** · [README](../README.zh-TW.md)
 
-最後驗證：2026-11-26，對照 issue-39 原始碼（`feedback --used`）、issue-38 原始碼（未掃描的計算範圍與未掃描 tag）、CLI help 與文件檢查。
+最後驗證：2026-11-26，對照 issue-39 原始碼（`feedback --used`）、issue-38 原始碼（未掃描的計算範圍與未掃描 tag）、CLI help 與文件檢查；`serve --host` 與 `MEMORIA_HOST` 於 2026-12-11 對照 issue-50 原始碼與 CLI help。
 
 以下命令使用 npm 安裝後的 `memoria`。在 repository checkout 中可改用 `./cli`；完整旗標以 `memoria <command> --help` 為準。方括號表示可選參數，`<…>` 表示需替換的值。
 
@@ -48,7 +48,7 @@ memoria prune --all --dry-run          # 清理預覽（含 consolidate 90d + st
 memoria prune --consolidate-days 90    # 合併同 topic 下的舊 session nodes
 memoria prune --stale-days 180         # 移除從未被 recall 命中的過期記憶
 memoria export --type all --format json # 匯出
-memoria serve [--port 3917]            # HTTP API Server
+memoria serve [--port 3917] [--host 127.0.0.1]  # HTTP API Server（預設只監聽 127.0.0.1，可用 --host／MEMORIA_HOST 改）
 memoria preflight [--json]             # 前置條件檢查
 memoria setup                          # 互動式引導安裝（記憶範圍、agent skills、語意召回、brief／規範接線）
 memoria setup --scope global --agent both --vector --yes  # 非互動一次到位設定
@@ -56,6 +56,8 @@ memoria setup [--serve] [--json]       # 自動化一鍵安裝
 ```
 
 `remember`、`recall`、`mark`、`feedback`、`brief` 直接存取本地資料，skill 型部署不需要 server。多個 repository 共用記憶庫時，recall 請帶 `--project` 限定範圍。
+
+`serve` 預設只監聽 `127.0.0.1`。要改用其他位址，給 `--host <ip>` 或設環境變數 `MEMORIA_HOST`；旗標優先於環境變數，環境變數優先於預設的 `127.0.0.1`，`MEMORIA_HOST` 為空字串時視同未設定。`setup --serve` 用同樣的方式讀 `MEMORIA_HOST`（沒有 `--host`）。只接受 IP 字面值：主機名稱（包括 `localhost`）或這台機器沒有的位址，會在監聽前以結束碼 1 結束，訊息指出值與來源。啟動訊息印出實際監聽的位址，`--json` 多一個 `host` 欄位；位址不是 loopback（例如 `0.0.0.0`）時 stderr 會印警告，因為 API 沒有認證。給其他容器連線的容器要設 `MEMORIA_HOST=0.0.0.0`。`--ui` 一律只監聽 `127.0.0.1`，不接受 `--host`。詳見[維運指南](OPERATIONS.md#http-server-exposure)。
 
 啟用語意召回時，`remember` 寫入後會檢查向量庫。它本身不寫向量，所以新筆記在向量庫補上之前，`--mode vector` 查不到它。向量庫有缺口時，輸出多一行 `- vector coverage: 缺 <n> 筆，語意召回查不到它們；…`，筆數與 `doctor` 的 `vector coverage` 那行相同，`--json` 則多 `data.vector_missing`。照 `doctor` 印出的修法補上即可，現在補或留到收尾都可以。語意召回沒啟用、覆蓋率無法量測（遠端 libSQL、helper 被覆寫）、沒有缺口，或向量庫讀不到時都不會多這一行；寫入本身與結束碼都不受影響。
 
@@ -81,7 +83,7 @@ Repository 狀態區塊會說明哪個 repository 該跑 `repo sync`。`未掃�
 MEMORIA_HOME=/path/to/data-root memoria serve --ui --port 3917
 ```
 
-開啟印出的 `http://127.0.0.1:3917/ui/`。UI 模式只監聽 IPv4 loopback，接受印出的確切 Host 與同源請求；請使用 `127.0.0.1`，其他 hostname 別名會被拒絕。不帶 `--ui` 的 `memoria serve` 維持既有 API 行為。
+開啟印出的 `http://127.0.0.1:3917/ui/`。UI 模式只監聽 IPv4 loopback，接受印出的確切 Host 與同源請求；請使用 `127.0.0.1`，其他 hostname 別名會被拒絕。UI 模式不接受 `--host`，也不理會 `MEMORIA_HOST`。不帶 `--ui` 的 `memoria serve` 維持既有 API，預設同樣只監聽 `127.0.0.1`；用 `--host` 或 `MEMORIA_HOST` 才會開放到其他位址。
 
 工作台提供決策、技能事件與 session 分類，精確專案／環境共用篩選、常駐與已取代標記、完整內容與來源、明確提交的關鍵字／語意搜尋，以及既有 brief。預設決策列表不重複列出 note 的包裝 session。常駐清單獨立瀏覽；記憶庫搜尋在選定範圍中跨記憶類型檢索。專案 brief 沿用既有的環境共用資訊政策。
 

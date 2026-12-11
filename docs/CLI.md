@@ -2,7 +2,7 @@
 
 **English** ｜ [繁體中文](CLI.zh-TW.md) · [README](../README.md)
 
-Last verified: 2026-11-26 against the issue-39 source (`feedback --used`), the issue-38 source (unscanned count scope and unscanned tags), CLI help and documentation checks.
+Last verified: 2026-11-26 against the issue-39 source (`feedback --used`), the issue-38 source (unscanned count scope and unscanned tags), CLI help and documentation checks; `serve --host` and `MEMORIA_HOST` against the issue-50 source and CLI help on 2026-12-11.
 
 These examples use the npm-installed `memoria` command. From a repository checkout, use `./cli` instead. Run `memoria <command> --help` for all flags. Square brackets denote optional arguments; replace values inside `<…>`.
 
@@ -48,7 +48,7 @@ memoria prune --all --dry-run          # Cleanup preview (consolidate 90d + stal
 memoria prune --consolidate-days 90    # Merge old session nodes under the same topic
 memoria prune --stale-days 180         # Remove memory never hit by recall
 memoria export --type all --format json # Export
-memoria serve [--port 3917]            # HTTP API server
+memoria serve [--port 3917] [--host 127.0.0.1]  # HTTP API server (127.0.0.1 unless --host / MEMORIA_HOST)
 memoria preflight [--json]             # Prerequisite check
 memoria setup                          # Interactive guided setup (scope, agent skills, vector, brief/instructions)
 memoria setup --scope global --agent both --vector --yes  # Non-interactive full setup
@@ -56,6 +56,8 @@ memoria setup [--serve] [--json]       # Automation one-shot install
 ```
 
 `remember`, `recall`, `mark`, `feedback` and `brief` work directly against local storage, so a skill-based setup needs no server. When several repositories share a store, pass `--project` to recall to keep results scoped.
+
+`serve` listens on `127.0.0.1` unless told otherwise. `--host <ip>` or the `MEMORIA_HOST` environment variable picks another address; the flag wins over the variable, which wins over the `127.0.0.1` default, and an empty `MEMORIA_HOST` counts as unset. `setup --serve` reads `MEMORIA_HOST` the same way (it has no `--host`). Only IP literals are accepted: a host name such as `localhost`, or an address this machine does not have, exits 1 before listening and names the value and its source. The startup line prints the bound address, `--json` adds `host`, and a non-loopback address such as `0.0.0.0` prints a warning on stderr because the API has no authentication. A container serving other containers needs `MEMORIA_HOST=0.0.0.0`. `--ui` always listens on `127.0.0.1` and refuses `--host`. See [Operations](OPERATIONS.md#http-server-exposure).
 
 With semantic recall enabled, `remember` checks the vector index after the write. It never writes vectors itself, so a new note stays invisible to `--mode vector` until the index is filled. When the index is short, the output adds `- vector coverage: 缺 <n> 筆，語意召回查不到它們；…`, with the same count as the `vector coverage` line of `doctor`, and `--json` adds `data.vector_missing`. Fill it with the fix `doctor` prints, now or at wrap-up. Nothing is added when semantic recall is off, when coverage cannot be measured (a remote libSQL, an overridden helper), when nothing is missing, or when the index cannot be read; the write and the exit code are unaffected either way.
 
@@ -81,7 +83,7 @@ After initializing the intended data root, run:
 MEMORIA_HOME=/path/to/data-root memoria serve --ui --port 3917
 ```
 
-Open the printed `http://127.0.0.1:3917/ui/` address. UI mode binds only to IPv4 loopback and accepts the exact printed Host and same-origin requests. Use `127.0.0.1`, not a hostname alias. Plain `memoria serve` retains its existing API behavior.
+Open the printed `http://127.0.0.1:3917/ui/` address. UI mode binds only to IPv4 loopback and accepts the exact printed Host and same-origin requests. Use `127.0.0.1`, not a hostname alias. UI mode refuses `--host` and ignores `MEMORIA_HOST`. Plain `memoria serve` keeps its API and, like UI mode, listens on `127.0.0.1` by default; `--host` or `MEMORIA_HOST` opens it to another address.
 
 The workspace provides decision, skill-event and session lists, exact project or environment filters, durable and superseded markers, full content and provenance, explicit keyword/semantic search, and the existing brief. The default decision list does not also show a note's wrapper session. Pinned lists are browsed separately; search in the library covers all memory types within the selected scope. Project briefs retain the established inclusion of environment memories.
 

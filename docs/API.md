@@ -2,7 +2,7 @@
 
 **English** ｜ [繁體中文](API.zh-TW.md) · [README](../README.md)
 
-Last verified: 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks.
+Last verified: 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11.
 
 This is the local HTTP interface. See the [Install Guide](INSTALL.md) for startup and background service options.
 
@@ -25,7 +25,7 @@ curl -sS -X POST http://localhost:3917/v1/recall \
 
 ## Endpoints and response format
 
-Launch: `memoria serve` (port 3917, override via `MEMORIA_PORT`).
+Launch: `memoria serve` (port 3917, override via `MEMORIA_PORT`). It listens on `127.0.0.1` only; `--host <ip>` or `MEMORIA_HOST` (the flag wins, an empty variable counts as unset) opens another address, e.g. `MEMORIA_HOST=0.0.0.0` for a container that other containers call. There is no authentication; see [Operations](OPERATIONS.md#http-server-exposure).
 
 | Method | Path | Description |
 |--------|------|-------------|

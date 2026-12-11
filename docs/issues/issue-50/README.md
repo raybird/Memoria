@@ -226,4 +226,4 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 **建立日期**: 2026-12-11  
 **分級**: Medium — `server.ts`、`serve`、`setup` 三個檔案加測試與文件，邏輯直觀，不動 core 與 schema  
 **風險**: High — 安全邊界、對下游部署的破壞性變更，以及 `localhost` 先解析到 `::1` 時的相容性未實測\
-**狀態**: 實作中
+**狀態**: 審查中

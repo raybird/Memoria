@@ -2,7 +2,7 @@
 
 [English](API.md) ｜ **繁體中文** · [README](../README.zh-TW.md)
 
-最後驗證：2026-11-26，對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查。
+最後驗證：2026-11-26，對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查；啟動說明的監聽位址於 2026-12-11 對照 issue-50 原始碼。
 
 這是本地 HTTP 介面；啟動與背景服務設定見 [安裝指南](INSTALL.md)。
 
@@ -25,7 +25,7 @@ curl -sS -X POST http://localhost:3917/v1/recall \
 
 ## 端點與回傳格式
 
-啟動：`memoria serve` (port 3917，可用 `MEMORIA_PORT` 覆寫)
+啟動：`memoria serve` (port 3917，可用 `MEMORIA_PORT` 覆寫)。只監聽 `127.0.0.1`；用 `--host <ip>` 或 `MEMORIA_HOST`（旗標優先，空字串視同未設定）開放到其他位址，例如給其他容器呼叫的容器設 `MEMORIA_HOST=0.0.0.0`。API 沒有認證，見[維運指南](OPERATIONS.md#http-server-exposure)。
 
 | Method | Path | 說明 |
 |--------|------|------|

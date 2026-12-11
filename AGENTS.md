@@ -216,7 +216,7 @@ All business logic lives in `src/core/`; CLI, HTTP server and SDK share that cor
 
 ## HTTP API (Phase 1)
 
-Start with `./cli serve` (default port 3917, override via `MEMORIA_PORT`):
+Start with `./cli serve` (default port 3917, override via `MEMORIA_PORT`; listens on `127.0.0.1` only unless `--host <ip>` or `MEMORIA_HOST` says otherwise, the flag winning over the variable — a container serving other containers sets `MEMORIA_HOST=0.0.0.0`; `--ui` always stays on `127.0.0.1` and refuses `--host`):
 
 | Method | Path | Description |
 |--------|------|-------------|

@@ -132,7 +132,8 @@
      - **SCN-008「沒有任何 port 開始監聽」的限制**：腳本在行程結束後檢查該 port 沒有監聽；行程存活期間沒有輪詢。驗證錯誤在 `listen` 前拋出（程式路徑），`EADDRNOTAVAIL` 本來就沒有監聽成功。
      - **其他檢查**：`pnpm run check` 結束碼 0；`pnpm run test:unit` 46 個全過；`node dist/cli.mjs serve --help` 列出 `--host <addr>`。
      - **精煉**：code-simplify 檢查本步驟的 diff，沒有需要改的地方（no-op），沿用上面的綠燈。
-4. 📝 **步驟 4：既有回歸**（SCN-003 的第二個 Then）
+     - **detect_changes**：步驟 2、3 提交前各跑一次 `detect_changes`（repo `Memoria`，scope staged），兩次都回 `No changes detected`。GitNexus 索引的是主工作區，看不到 worktree 的差異，所以這個 0 不是證據；實際受影響的 symbol 是 `src/server.ts` 的 `startServer`（簽章多 `options.host`、回傳多 `host`）與新增的 `resolveServeHost`、`hostSourceLabel`、`isLoopbackHost`、`serveUrl`、`nonLoopbackWarning`，`src/cli/commands/serve.ts` 的 `registerServeCommand`，`src/cli/commands/setup.ts` 的 `registerSetupCommand`（含內部的 `stepLog`），對照 `git diff --stat main...HEAD -- src scripts tests`。
+4. ✅ **步驟 4：既有回歸**（SCN-003 的第二個 Then）
    - 相依：步驟 3。
    - 產出：本步驟的證據段。
    - 完成判準：
@@ -140,7 +141,15 @@
      - 以 `localhost` 連線的腳本一支都不改連線位址。
      - 在步驟 1 的 (a) 環境內重跑 `test-http-api` 與 `test-claude-code-adapter`，兩支都通過。
      - 推上分支跑 CI 不在本輪範圍（本輪不推送）；這項證據留到推送時補，並在 README 揭露。
-5. 📝 **步驟 5：常青文件與 CHANGELOG**（SCN-010）
+   - 完成證據（2026-12-11，被測提交 `cb1d114`，Node 22.20.0；每支都以 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME` 執行，跑的時候工作區只有步驟 5 的文件改動）：
+     - **static**：`pnpm install`、`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`、`bash -n install.sh`、`pnpm run release:docs-check` 結束碼全部 0。
+     - **五個 E2E 組與 npm-install 組**（依 CI 順序，結束碼全部 0，秒數）：core：`test-pure-functions` 0.5、`test-smoke` 3.1、`test-cli-memory` 48.7、`test-memory-attributes` 14.9、`test-brief-scope` 11.1、`test-migrations` 2.4、`test-prune` 1.9、`test-utility-ranking` 2.1、`test-bootstrap` 6.9、`test-setup-onboarding` 25.4。adapters：`test-adapter-runtime` 1.0、`test-claude-code-adapter` 1.1、`test-codex-adapter` 1.5、`test-antigravity-adapter` 2.5、`test-utility-shadow` 1.1。wiki：`test-wiki-ingest` 0.4、`test-wiki-build` 0.3、`test-wiki-query-fileback` 0.4、`test-wiki-lint` 0.4。http-mcp：`test-memory-browser` 1.1、`test-ui-http` 1.4、`test-http-api` 7.1、`test-mcp-e2e` 6.1、`test-vector-recall` 60.5。repo：`test-repo-git-exec` 0.6、`test-repo-registry` 1.9、`test-repo-sync` 1.1、`test-repo-events` 1.9、`test-repo-summary` 8.4、`test-repo-promotion` 7.2、`test-repo-edge` 13.3、`test-repo-noninvasive` 1.0。npm-install：`test-installer-platform` 0.2、`test-service-manager` 0.4、`test-npm-install` 2.6。
+     - 35 支合計 240.5 秒（`main` 上同一組的基準是 221～227 秒）；多出來的時間主要在 `test-vector-recall` 與 `test-cli-memory`，`test-http-api` 的新段落約多 5 秒。
+     - **release**：`pnpm run release:package` 結束碼 0，之後 `bash scripts/test-no-clone-install.sh` 結束碼 0。
+     - **以 `localhost` 連線的腳本沒改連線位址**：`git diff main...HEAD -- scripts` 只有 `test-http-api.sh`（新增段落與 `cleanup`，原有的 `SERVER_URL="http://localhost:${PORT}"` 沒動）與 `service-manager-driver.mts`（新增斷言）。
+     - **隔離環境 (a) 重跑**：`bwrap --dev-bind / / --ro-bind {hosts-a} /etc/hosts --`，hosts-a 內容是 `::1 localhost`、`127.0.0.1 localhost`。判準對照：裡面的 `getent ahosts localhost` 依序回 `::1`、`127.0.0.1`；`dns.lookup('localhost', {all: true})` 回 `["::1","127.0.0.1"]`，預設 lookup 回 `::1`，`net.getDefaultAutoSelectFamily()` 是 `true`。在裡面跑 `test-http-api.sh` 結束碼 0（約 8 秒，含 issue-50 段落），`test-claude-code-adapter.sh` 結束碼 0（它以 `http://localhost:{port}` 連 `setup --serve` 起的伺服器，斷言 `additionalContext` 帶出種子記憶，所以 adapter 的 fail-open 不會造成假綠燈）。
+     - **限制**：CI（`ubuntu-latest`）上沒有跑，SCN-007 的 `::1` 列與 SCN-001 的 `LAN_IP` 依賴 runner 有 IPv6 loopback 與非 loopback 的 IPv4，推送時要看 CI 結果確認；macOS 沒有實測。
+5. ✅ **步驟 5：常青文件與 CHANGELOG**（SCN-010）
    - 相依：步驟 3；TBD-7 定案影響 CHANGELOG 的寫法。
    - 產出：README `## 涉及檔案` 的「文件」小節列出的檔案。
    - 完成判準：
@@ -148,6 +157,15 @@
      - OPERATIONS 有 `localhost` 只解析到 `::1` 的已知限制段落：`grep` 得到 `::1`、`autoSelectFamily`、`http://127.0.0.1:3917` 與 `--host ::1`，人工閱讀確認寫的是 SDK、adapter 這類 Node 呼叫端與替代做法（SCN-010 增補）。
      - 中英文版本內容一致。
      - `pnpm run release:docs-check` 通過。
+   - 完成證據（2026-12-11，不改變可觀察行為，以靜態檢查與人工閱讀作為等價證據）：
+     - 改的檔案：`docs/OPERATIONS.md`（「HTTP server exposure」改寫，新增「Known limitation: `localhost` that resolves only to `::1`」小節）、`docs/CLI.md` 與 `.zh-TW.md`（命令列表的 `serve` 列、`--host`／`MEMORIA_HOST` 段落、Local memory workspace 段落改寫）、`docs/API.md` 與 `.zh-TW.md`（啟動說明）、`AGENTS.md`（HTTP API 段的啟動說明）、`docs/INSTALL.md`（Container 段落）、`CHANGELOG.md`（`[Unreleased]` 的 Breaking 與 Compatibility and upgrade）。各檔的最後驗證行都補上 2026-12-11 與 issue-50 的範圍。
+     - `grep -n "localhost (default)" docs/OPERATIONS.md` 沒有結果（結束碼 1）。
+     - `grep -c MEMORIA_HOST`：OPERATIONS 6、CLI.md 4、CLI.zh-TW.md 4、API.md 1、API.zh-TW.md 1、AGENTS.md 1、INSTALL.md 4、CHANGELOG.md 2；INSTALL 的 Container 段落內 3 行、AGENTS.md 的「HTTP API (Phase 1)」段內 1 行。
+     - OPERATIONS 的已知限制小節內：`::1` 8 處、`autoSelectFamily` 2 處、`http://127.0.0.1:3917` 2 處、`--host ::1` 1 處；人工閱讀確認寫的是 SDK、`memoria adapter` 這類 Node 呼叫端、兩種連不上的情況與替代做法（SCN-010 增補）。
+     - CHANGELOG `[Unreleased]` 的 Changed 第一列是粗體的「Breaking: memoria serve listens on 127.0.0.1 only by default.」；Compatibility and upgrade 寫明以 HTTP 從其他容器或主機連入的部署要設 `MEMORIA_HOST=0.0.0.0`，只用代稱 `downstream-http-sidecar`。
+     - 中英文一致：CLI 與 API 的中英文段落逐句對照，內容相同。
+     - `pnpm run release:docs-check` 結束碼 0（`Release doc sync check passed for v2.0.0`）。
+     - 查過、沒改：`README.md`、`README.zh-TW.md`、`docs/INTEGRATIONS.md`、`.zh-TW.md`、`Dockerfile`、`docs/agents/architecture.md`，理由見 README 涉及檔案。INSTALL 的容器範例只寫容器內的啟動指令與 `docker run -e MEMORIA_HOST=0.0.0.0`，沒有實際建置映像驗證。
 
 ## 測試策略
 
@@ -170,8 +188,8 @@
 
 - [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案（2026-12-11：Scenario 全部核准，SCN-010 增補後重新核准；TBD-1～TBD-7 定案；TBD-8 待另開 issue）
 - [x] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
-- [ ] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
-- [ ] 每個會改變行為的步驟都有紅綠重構證據
-- [ ] 以 `localhost` 連線的既有腳本沒有改連線位址
-- [ ] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
+- [x] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`（它只看主工作區，對 worktree 回 0，見步驟 2、3 證據）
+- [x] 每個會改變行為的步驟都有紅綠重構證據
+- [x] 以 `localhost` 連線的既有腳本沒有改連線位址
+- [x] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
 - [ ] 本輪不推送、不合併、不發版

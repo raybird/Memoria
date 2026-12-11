@@ -1,6 +1,6 @@
 # Install Guide
 
-最後驗證：2026-10-23，對照 setup 的 runtime／skill 部署流程、全域安裝與共用指令入口；未重新下載模型。
+最後驗證：2026-10-23，對照 setup 的 runtime／skill 部署流程、全域安裝與共用指令入口；未重新下載模型。Container 段落的 `MEMORIA_HOST` 於 2026-12-11 對照 issue-50 原始碼（沒有實際建置映像）。
 
 ## Environment
 
@@ -314,6 +314,17 @@ docker run --rm -it -v "$(pwd)":/workspace -w /workspace memoria:local bash
 - Base image: `node:22-slim`
 - `pnpm` 透過 `corepack` 啟用
 - Build stage 產出 `dist/cli.mjs`
+
+在容器內提供 HTTP API 給其他容器或主機時，要明確指定監聽位址：`memoria serve` 預設只監聽 `127.0.0.1`（issue-50），容器外連不進來。設 `MEMORIA_HOST=0.0.0.0`（或 `memoria serve --host 0.0.0.0`；旗標優先於環境變數）：
+
+```bash
+# 容器內的啟動指令
+MEMORIA_HOST=0.0.0.0 ./cli serve --port 3917
+```
+
+以 `docker run` 啟動時用 `-e MEMORIA_HOST=0.0.0.0` 傳入；`Dockerfile` 沒有預設這個值，因為它的預設指令不啟動伺服器。
+
+API 沒有認證，只在受信任的網路開放；啟動時 stderr 會印出警告。細節見 [OPERATIONS](OPERATIONS.md#http-server-exposure)。
 
 ## UI delivery
 

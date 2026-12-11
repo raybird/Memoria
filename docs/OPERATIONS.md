@@ -1,6 +1,6 @@
 # Operations Guide
 
-Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27.
+Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27; HTTP server exposure (bind address, `--host`, `MEMORIA_HOST`, the `::1` limitation) against the issue-50 source on 2026-12-11.
 
 ## Runtime Health Commands
 
@@ -573,8 +573,51 @@ chmod 600 "$MEMORIA_HOME/.memory/sessions.db"
 ### HTTP server exposure
 
 The `serve` HTTP API has **no authentication, CORS, or rate limiting** by design — it is meant
-for local/self-host use. Do not bind it to a public interface. Keep it on `localhost` (default)
-or place it behind a reverse proxy / firewall that enforces access control.
+for local/self-host use. `memoria serve`, `memoria setup --serve` and the background service from
+`memoria service install` listen on **`127.0.0.1` only** by default (issue-50; before that release
+plain `serve` listened on every interface), so other machines and containers cannot connect.
+
+To accept connections from elsewhere, choose the address explicitly:
+
+```bash
+memoria serve --host 0.0.0.0 --port 3917        # flag
+MEMORIA_HOST=0.0.0.0 memoria serve --port 3917  # environment (also read by setup --serve)
+```
+
+- Precedence: `--host`, then a non-empty `MEMORIA_HOST`, then `127.0.0.1`. An empty `MEMORIA_HOST`
+  counts as unset.
+- Only IP literals are accepted (`127.0.0.1`, `0.0.0.0`, `::1`, an interface address). A host name,
+  `localhost` included, or an address this machine does not have exits 1 before anything listens,
+  naming the value and whether it came from `--host` or `MEMORIA_HOST`.
+- The startup line prints the bound address (`http://127.0.0.1:3917`, `http://[::1]:3917`), and
+  `--json` adds `host` to the `serve` line, as `setup --serve --json` does to its `serve` step.
+- When the address is not loopback (anything outside `127.0.0.0/8` and `::1`, including `0.0.0.0`
+  and `::`), a warning goes to stderr, also in `--json` mode: there is no authentication, so anyone
+  who can reach that address can read and write the memory. Open it only on a trusted network such as
+  a container network, or behind a reverse proxy / firewall that enforces access control.
+- A container that other containers reach over the container network (the `downstream-http-sidecar`
+  deployment) must set `MEMORIA_HOST=0.0.0.0` or pass `--host 0.0.0.0`; without it the API answers only
+  inside its own container.
+- `memoria serve --ui` always listens on `127.0.0.1`: it refuses `--host` and ignores `MEMORIA_HOST`.
+- `memoria service install` writes no host, so the service follows the `127.0.0.1` default.
+
+#### Known limitation: `localhost` that resolves only to `::1`
+
+Clients default to `http://localhost:3917` (SDK `MemoriaClient`, `memoria adapter` and its hooks,
+the curl examples). Where `localhost` resolves to both `::1` and `127.0.0.1`, Node's `fetch` tries
+`::1`, is refused, and falls back to `127.0.0.1` through the default `autoSelectFamily` (measured on
+Node 22.16.0 and 22.20.0 with `::1` listed first; curl falls back too). Two cases do not connect to a
+server on `127.0.0.1`:
+
+- A system whose hosts file maps `localhost` only to `::1`: Node callers such as the SDK and
+  `memoria adapter` fail with `ECONNREFUSED ::1`, because there is no IPv4 address to fall back to.
+- A Node caller that turns `autoSelectFamily` off (`node --no-network-family-autoselection`, or
+  `net.setDefaultAutoSelectFamily(false)` in the program), on a system where `localhost` resolves to
+  `::1` first: it tries only `::1`.
+
+Either point the client at `http://127.0.0.1:3917` (`--server` on `memoria adapter`,
+`MEMORIA_SERVER_URL`, or `new MemoriaClient('http://127.0.0.1:3917')`), or start the server with
+`--host ::1`. macOS was not measured; its default hosts file lists both addresses.
 
 Request bodies are capped at **1 MiB** by default to avoid unbounded memory growth; oversized
 requests get `413`. Override with `MEMORIA_MAX_BODY_BYTES` (in bytes) if you legitimately ingest

@@ -5,7 +5,13 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- **Breaking: `memoria serve` listens on `127.0.0.1` only by default.** The HTTP API has no authentication, yet plain `serve` listened on every interface, so anyone on the same network could read and write the memory; the docs already said it stayed on localhost. `serve`, `setup --serve` and the background service from `service install` now bind `127.0.0.1`. The new `--host <ip>` flag and `MEMORIA_HOST` environment variable choose another address: the flag wins over the variable, which wins over the default, and an empty `MEMORIA_HOST` counts as unset. Only IP literals are accepted; a host name (`localhost` included) or an address the machine does not have exits 1 before listening, naming the value and its source. The startup line prints the bound address instead of always `http://localhost:<port>`, `serve --json` and the `serve` step of `setup --serve --json` gain `host`, and a non-loopback address prints a warning on stderr. `serve --ui` still listens on `127.0.0.1`, refuses `--host` and ignores `MEMORIA_HOST` (issue-50).
 - `release.sh publish` waits up to 15 minutes, instead of 5, for npm to serve the new version (issue-49). The registry served v2.0.0 about 7m45s after the publish, so the script exited 1 although the release had succeeded. The poll interval (10 seconds) and the `NPM_POLL_ATTEMPTS` / `NPM_POLL_INTERVAL` overrides are unchanged.
+
+### Compatibility and upgrade
+- **A deployment reached over HTTP from another container or host must set `MEMORIA_HOST=0.0.0.0`** (or pass `--host 0.0.0.0`) when upgrading. This covers Memoria run as an HTTP sidecar container that other containers call over the container network (the `downstream-http-sidecar` shape): without the setting the server answers only inside its own container, and callers get connection refused. Open it only on a trusted network; there is still no authentication.
+- **Local callers need no change.** The SDK, `memoria adapter` and its hooks keep connecting to `http://localhost:3917`; where `localhost` resolves to `::1` first, Node falls back to `127.0.0.1` (measured on Node 22.16.0 and 22.20.0). On a system that maps `localhost` only to `::1`, or for a Node caller that turns off `autoSelectFamily`, use `http://127.0.0.1:3917` or start the server with `--host ::1` (see the known limitation in `docs/OPERATIONS.md`).
+- `memoria service install` writes no host, so an installed service moves to `127.0.0.1` on its next restart after the upgrade; reinstalling is not needed.
 
 ## [2.0.0] - 2026-12-08
 
