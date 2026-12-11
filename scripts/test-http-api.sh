@@ -2,6 +2,7 @@
 # HTTP contract coverage for endpoints not exercised by other tests:
 #   GET /v1/sessions/:id/summary, POST/GET /v1/sources, POST /v1/wiki/build,
 #   POST /v1/wiki/file-query, POST /v1/wiki/lint — plus their 400/404 error paths.
+# Also covers the address `serve` binds (issue-50: 127.0.0.1 by default, --host / MEMORIA_HOST).
 # Also covers the SDK read methods behind these routes (summarizeSession, listSources).
 
 set -euo pipefail
@@ -12,7 +13,12 @@ PORT=$((20000 + RANDOM % 10000))
 SERVER_URL="http://localhost:${PORT}"
 SERVER_PID=""
 
-cleanup() { [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true; rm -rf "$TMP_DIR"; }
+BIND_PIDS=""
+cleanup() {
+    [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
+    for pid in $BIND_PIDS; do kill "$pid" 2>/dev/null || true; done
+    rm -rf "$TMP_DIR"
+}
 trap cleanup EXIT
 
 echo "[http] start server"
@@ -321,5 +327,168 @@ for EP in 'recall|{"query":"http"}' 'wiki/file-query|{"query":"HTTP endpoints","
 done
 OUT=$(get43 "brief"); [ "${OUT%% *}" = "200" ] || { echo "  ✗ GET /v1/brief without top_k: want 200, got: $OUT"; exit 1; }
 echo "  -1、0、2.5、101（與 brief 的 abc）回 400 並指出 top_k 與 1～100；1、100、省略照常 200"
+
+# ---------------------------------------------------------------------------------------------------
+# issue-50: which address `serve` binds. The default must keep the unauthenticated API off the network;
+# --host / MEMORIA_HOST open it on purpose. Reachability is probed from this machine's own non-loopback
+# IPv4 address (LAN_IP): before issue-50 plain `serve` listened on every interface and LAN_IP answered.
+# Listening sockets are read with `ss` (E2E runs on Linux only), and every server started here is
+# checked to be the process `ss` reports, so cleanup stops exactly what this script started.
+echo "[http] issue-50 綁定位址"
+LAN_IP=$(node -e "const n=require('os').networkInterfaces();const a=Object.values(n).flat().find(i=>i&&i.family==='IPv4'&&!i.internal);process.stdout.write(a?a.address:'')")
+[ -n "$LAN_IP" ] || { echo "  ✗ 找不到非 loopback 的 IPv4 位址，無法驗證只監聽 127.0.0.1（issue-50 SCN-001 的 Background）"; exit 1; }
+command -v ss >/dev/null || { echo "  ✗ 需要 ss（iproute2）讀取監聽中的 socket"; exit 1; }
+echo "  LAN_IP=$LAN_IP"
+BIND_HOME="$TMP_DIR/bind-home"
+MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" init >/dev/null
+BPORT=$((PORT + 1000))
+WARN50='這個位址沒有認證，連得到的人都能讀寫記憶'
+
+listeners() { ss -ltnH "sport = :$1" | awk '{print $4}' | sort | tr '\n' ' ' | sed 's/ $//'; }
+listener_pids() { ss -ltnpH "sport = :$1" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u | tr '\n' ' ' | sed 's/ $//'; }
+# bind_start NAME PORT CMD...: start CMD in the background (CMD is env/cli, both exec node, so $! is the
+# server itself) and wait until something listens on PORT or the process exits.
+bind_start() {
+    local name="$1" port="$2"; shift 2
+    "$@" </dev/null >"$TMP_DIR/$name.out" 2>"$TMP_DIR/$name.err" &
+    BIND_PID=$!
+    BIND_PIDS="$BIND_PIDS $BIND_PID"
+    for _ in $(seq 1 300); do
+        [ -n "$(listeners "$port")" ] && break
+        kill -0 "$BIND_PID" 2>/dev/null || break
+        sleep 0.1
+    done
+    [ -n "$(listeners "$port")" ] || { echo "  ✗ $name: port $port 沒有開始監聽"; cat "$TMP_DIR/$name.out" "$TMP_DIR/$name.err"; exit 1; }
+    [ "$(listener_pids "$port")" = "$BIND_PID" ] || { echo "  ✗ $name: port $port 的監聽行程是 $(listener_pids "$port")，不是剛啟動的 $BIND_PID"; exit 1; }
+    for _ in $(seq 1 50); do curl -s -o /dev/null --max-time 1 "$(probe_url "$port")" && break; sleep 0.1; done
+}
+probe_url() { local l; l=$(listeners "$1"); case "$l" in *"[::1]"*) echo "http://[::1]:$1/v1/health" ;; *) echo "http://127.0.0.1:$1/v1/health" ;; esac; }
+bind_stop() { kill "$BIND_PID" 2>/dev/null || true; wait "$BIND_PID" 2>/dev/null || true; }
+expect_listeners() { local got; got=$(listeners "$1"); [ "$got" = "$2" ] || { echo "  ✗ $3: 監聽中的 socket 應為「$2」，實際「$got」"; exit 1; }; }
+expect_http() { local code; code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$2" || true); [ "$code" = "$1" ] || { echo "  ✗ $3: $2 應回 $1，實際 $code"; exit 1; }; }
+expect_refused() { local rc=0; curl -s -o /dev/null --max-time 3 "$1" || rc=$?; [ "$rc" = 7 ] || { echo "  ✗ $2: $1 應連線被拒（curl 結束碼 7），實際結束碼 $rc"; exit 1; }; }
+expect_in() { grep -qF -- "$2" "$1" || { echo "  ✗ $3: $1 應包含「$2」"; cat "$1"; exit 1; }; }
+expect_not_in() { ! grep -qF -- "$2" "$1" || { echo "  ✗ $3: $1 不應包含「$2」"; cat "$1"; exit 1; }; }
+expect_json_lines() { node -e "const l=require('fs').readFileSync(process.argv[1],'utf8').split('\n').filter(Boolean);if(!l.length)throw new Error('stdout 沒有任何一行');for(const x of l)JSON.parse(x)" "$1" || { echo "  ✗ $2: stdout 有不是 JSON 的行"; cat "$1"; exit 1; }; }
+expect_serve_host() { node -e "const l=require('fs').readFileSync(process.argv[1],'utf8').split('\n').filter(Boolean).map(x=>JSON.parse(x));const s=l.find(x=>x.step==='serve');if(!s)throw new Error('沒有 serve 步驟');if(s.host!==process.argv[2])throw new Error('serve 步驟的 host 是 '+JSON.stringify(s.host)+'，應為 '+process.argv[2]);if(s.port!==Number(process.argv[3]))throw new Error('port 不符')" "$1" "$2" "$3" || { echo "  ✗ $4"; exit 1; }; }
+
+echo "[http] issue-50 SCN-001 不指定位址時只監聽 127.0.0.1"
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn001 "$P" env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --port "$P"
+expect_refused "http://$LAN_IP:$P/v1/health" SCN-001
+expect_listeners "$P" "127.0.0.1:$P" SCN-001
+expect_http 200 "http://127.0.0.1:$P/v1/health" SCN-001
+expect_in "$TMP_DIR/scn001.out" "http://127.0.0.1:$P" SCN-001
+expect_not_in "$TMP_DIR/scn001.err" "$WARN50" SCN-001
+bind_stop
+echo "  只有 127.0.0.1:$P；127.0.0.1 回 200，$LAN_IP 連線被拒；啟動訊息寫 127.0.0.1，沒有警告"
+
+echo "[http] issue-50 SCN-002 setup --serve 採用同一個預設"
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn002 "$P" env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" MEMORIA_PORT="$P" "$ROOT_DIR/cli" setup --serve --json
+expect_listeners "$P" "127.0.0.1:$P" SCN-002
+expect_refused "http://$LAN_IP:$P/v1/health" SCN-002
+expect_json_lines "$TMP_DIR/scn002.out" SCN-002
+expect_serve_host "$TMP_DIR/scn002.out" 127.0.0.1 "$P" "SCN-002 setup --serve --json 的 serve 步驟"
+bind_stop
+echo "  setup --serve 只監聽 127.0.0.1:$P，$LAN_IP 連線被拒，serve 步驟 host=127.0.0.1"
+
+echo "[http] issue-50 SCN-004 --host 0.0.0.0 讓其他介面連得上"
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn004 "$P" env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --host 0.0.0.0 --port "$P"
+expect_listeners "$P" "0.0.0.0:$P" SCN-004
+expect_http 200 "http://$LAN_IP:$P/v1/health" SCN-004
+expect_http 200 "http://127.0.0.1:$P/v1/health" SCN-004
+bind_stop
+echo "  $LAN_IP 與 127.0.0.1 都回 200"
+
+echo "[http] issue-50 SCN-005 旗標優先於環境變數，環境變數優先於預設值"
+for ROW in "|-|127.0.0.1" "0.0.0.0|-|0.0.0.0" "0.0.0.0|127.0.0.1|127.0.0.1" "127.0.0.1|0.0.0.0|0.0.0.0"; do
+    ENV50="${ROW%%|*}"; REST="${ROW#*|}"; FLAG50="${REST%%|*}"; WANT50="${REST#*|}"
+    BPORT=$((BPORT + 1)); P=$BPORT
+    if [ "$FLAG50" = "-" ]; then
+        bind_start scn005 "$P" env MEMORIA_HOST="$ENV50" MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --port "$P"
+    else
+        bind_start scn005 "$P" env MEMORIA_HOST="$ENV50" MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --host "$FLAG50" --port "$P"
+    fi
+    expect_listeners "$P" "$WANT50:$P" "SCN-005 MEMORIA_HOST='$ENV50' --host=$FLAG50"
+    bind_stop
+    echo "  MEMORIA_HOST='$ENV50'、--host=$FLAG50 -> $WANT50"
+done
+
+echo "[http] issue-50 SCN-006 setup --serve 讀 MEMORIA_HOST"
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn006 "$P" env MEMORIA_HOST=0.0.0.0 MEMORIA_HOME="$BIND_HOME" MEMORIA_PORT="$P" "$ROOT_DIR/cli" setup --serve --json
+expect_listeners "$P" "0.0.0.0:$P" SCN-006
+expect_http 200 "http://$LAN_IP:$P/v1/health" SCN-006
+expect_json_lines "$TMP_DIR/scn006.out" SCN-006
+expect_serve_host "$TMP_DIR/scn006.out" 0.0.0.0 "$P" "SCN-006/SCN-007 setup --serve --json 的 serve 步驟"
+expect_in "$TMP_DIR/scn006.err" "$WARN50" "SCN-007 setup --serve 開放到 0.0.0.0"
+bind_stop
+echo "  $LAN_IP 回 200，serve 步驟 host=0.0.0.0，stderr 有警告"
+
+echo "[http] issue-50 SCN-007 啟動訊息寫出實際位址，非 loopback 時警告"
+for H in 127.0.0.1 ::1 0.0.0.0; do
+    case "$H" in *:*) URL50="http://[$H]" ; LST50="[$H]" ;; *) URL50="http://$H" ; LST50="$H" ;; esac
+    BPORT=$((BPORT + 1)); P=$BPORT
+    bind_start scn007h "$P" env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --host "$H" --port "$P"
+    expect_listeners "$P" "$LST50:$P" "SCN-007 --host $H"
+    expect_http 200 "$URL50:$P/v1/health" "SCN-007 --host $H"
+    expect_in "$TMP_DIR/scn007h.out" "$URL50:$P" "SCN-007 --host $H 人類可讀訊息"
+    if [ "$H" = 0.0.0.0 ]; then expect_in "$TMP_DIR/scn007h.err" "$WARN50" "SCN-007 --host $H"
+    else expect_not_in "$TMP_DIR/scn007h.err" "$WARN50" "SCN-007 --host $H"; fi
+    bind_stop
+    BPORT=$((BPORT + 1)); P=$BPORT
+    bind_start scn007j "$P" env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --host "$H" --port "$P" --json
+    expect_json_lines "$TMP_DIR/scn007j.out" "SCN-007 --host $H --json"
+    expect_serve_host "$TMP_DIR/scn007j.out" "$H" "$P" "SCN-007 --host $H --json 的 serve 行"
+    if [ "$H" = 0.0.0.0 ]; then expect_in "$TMP_DIR/scn007j.err" "$WARN50" "SCN-007 --host $H --json"
+    else expect_not_in "$TMP_DIR/scn007j.err" "$WARN50" "SCN-007 --host $H --json"; fi
+    bind_stop
+    echo "  --host $H：訊息寫 $URL50:$P，--json 的 host=$H，警告$([ "$H" = 0.0.0.0 ] && echo 有 || echo 沒有)"
+done
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn007s "$P" env MEMORIA_HOST=::1 MEMORIA_HOME="$BIND_HOME" MEMORIA_PORT="$P" "$ROOT_DIR/cli" setup --serve
+expect_in "$TMP_DIR/scn007s.out" "http://[::1]:$P" "SCN-007 setup --serve 人類可讀輸出"
+expect_not_in "$TMP_DIR/scn007s.err" "$WARN50" "SCN-007 setup --serve ::1"
+bind_stop
+echo "  setup --serve 人類可讀輸出寫 http://[::1]:$P"
+
+echo "[http] issue-50 SCN-008 無效或不存在的位址在監聽前失敗"
+for ROW in "flag|not-an-ip|不是 IP 位址" "env|999.1.1.1|不是 IP 位址" "flag|192.0.2.1|這台機器沒有這個位址"; do
+    SRC50="${ROW%%|*}"; REST="${ROW#*|}"; VAL50="${REST%%|*}"; WHY50="${REST#*|}"
+    BPORT=$((BPORT + 1)); P=$BPORT
+    RC=0
+    if [ "$SRC50" = flag ]; then
+        LABEL50=--host
+        timeout 20 env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --host "$VAL50" --port "$P" </dev/null >"$TMP_DIR/scn008.out" 2>"$TMP_DIR/scn008.err" || RC=$?
+    else
+        LABEL50=MEMORIA_HOST
+        timeout 20 env MEMORIA_HOST="$VAL50" MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --port "$P" </dev/null >"$TMP_DIR/scn008.out" 2>"$TMP_DIR/scn008.err" || RC=$?
+    fi
+    [ "$RC" = 1 ] || { echo "  ✗ SCN-008 $LABEL50=$VAL50: 結束碼應為 1，實際 $RC"; cat "$TMP_DIR/scn008.out" "$TMP_DIR/scn008.err"; exit 1; }
+    for WANT in "$VAL50" "$LABEL50" "$WHY50"; do expect_in "$TMP_DIR/scn008.err" "$WANT" "SCN-008 $LABEL50=$VAL50 stderr"; done
+    [ -z "$(listeners "$P")" ] || { echo "  ✗ SCN-008 $LABEL50=$VAL50: port $P 不應有監聽"; exit 1; }
+    echo "  $LABEL50=$VAL50 -> 結束碼 1，stderr 指出值、來源與「$WHY50」，port 沒有監聽"
+done
+
+echo "[http] issue-50 SCN-009 --ui 維持只聽 127.0.0.1"
+BPORT=$((BPORT + 1)); P=$BPORT
+RC=0
+timeout 20 env -u MEMORIA_HOST MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --ui --host 0.0.0.0 --port "$P" </dev/null >"$TMP_DIR/scn009.out" 2>"$TMP_DIR/scn009.err" || RC=$?
+[ "$RC" = 1 ] || { echo "  ✗ SCN-009 --ui --host 0.0.0.0: 結束碼應為 1，實際 $RC"; cat "$TMP_DIR/scn009.out" "$TMP_DIR/scn009.err"; exit 1; }
+for WANT in --ui 127.0.0.1 --host; do expect_in "$TMP_DIR/scn009.err" "$WANT" "SCN-009 --ui --host stderr"; done
+[ -z "$(listeners "$P")" ] || { echo "  ✗ SCN-009: port $P 不應有監聽"; exit 1; }
+BPORT=$((BPORT + 1)); P=$BPORT
+bind_start scn009 "$P" env MEMORIA_HOST=0.0.0.0 MEMORIA_HOME="$BIND_HOME" "$ROOT_DIR/cli" serve --ui --port "$P"
+expect_listeners "$P" "127.0.0.1:$P" "SCN-009 MEMORIA_HOST=0.0.0.0 serve --ui"
+expect_refused "http://$LAN_IP:$P/ui/" SCN-009
+expect_http 200 "http://127.0.0.1:$P/ui/" SCN-009
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $LAN_IP:$P" "http://127.0.0.1:$P/v1/memories")
+[ "$CODE" = 403 ] || { echo "  ✗ SCN-009 Host 防護: 應回 403，實際 $CODE"; exit 1; }
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' "http://127.0.0.1:$P/v1/memories")
+[ "$CODE" = 403 ] || { echo "  ✗ SCN-009 Origin 防護: 應回 403，實際 $CODE"; exit 1; }
+bind_stop
+echo "  --ui --host 被拒（結束碼 1）；MEMORIA_HOST=0.0.0.0 時 --ui 仍只聽 127.0.0.1:$P，Host 與 Origin 不符回 403"
 
 echo "[http] ok"

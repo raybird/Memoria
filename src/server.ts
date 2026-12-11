@@ -1,6 +1,7 @@
 // Memoria HTTP Server
 // Serves the MemoriaCore API over HTTP (node:http, zero extra deps)
 // Default port: 3917 (override with MEMORIA_PORT env var)
+// Default host: 127.0.0.1 (override with --host or MEMORIA_HOST; --ui always binds 127.0.0.1)
 //
 // Routes (the list below IS the inventory — it previously carried a hand-maintained count that had
 // drifted to "12" while listing 19):
@@ -29,6 +30,7 @@
 
 import http from 'node:http'
 import { BlockList, isIP } from 'node:net'
+import type { AddressInfo } from 'node:net'
 import { z } from 'zod'
 import { MemoriaCore } from './core/index.js'
 import { renderBrief, resolveMemoriaPaths, existsSync, isValidTopK, TOP_K_RANGE } from './core/index.js'
@@ -577,10 +579,19 @@ export function serveUrl(host: string, port: number): string {
     return `http://${isIP(host) === 6 ? `[${host}]` : host}:${port}`
 }
 
-export async function startServer(port?: number, memoriaHomeOverride?: string, options: { ui?: boolean } = {}): Promise<{ server: http.Server; port: number }> {
+// Printed on stderr (also in --json mode, so stdout stays pure JSON) whenever the bind address is
+// reachable from beyond this machine.
+export function nonLoopbackWarning(host: string, port: number): string | undefined {
+    if (isLoopbackHost(host)) return undefined
+    return `⚠️  Memoria 監聽 ${serveUrl(host, port)}：這個位址沒有認證，連得到的人都能讀寫記憶。只在受信任的網路（例如容器網路）開放。`
+}
+
+export async function startServer(port?: number, memoriaHomeOverride?: string, options: { ui?: boolean; host?: string } = {}): Promise<{ server: http.Server; port: number; host: string }> {
     const paths = resolveMemoriaPaths(memoriaHomeOverride)
     const core = new MemoriaCore(paths)
     const actualPort = port ?? Number(process.env.MEMORIA_PORT ?? DEFAULT_PORT)
+    // Resolved here, like the port, so `setup --serve` picks up MEMORIA_HOST without its own flag.
+    const { host, source } = resolveServeHost({ flag: options.host, env: process.env.MEMORIA_HOST, ui: options.ui })
 
     if (!Number.isInteger(actualPort) || actualPort < 0 || actualPort > 65535) throw new Error('Invalid port; expected 0–65535')
     let server: http.Server
@@ -596,12 +607,13 @@ export async function startServer(port?: number, memoriaHomeOverride?: string, o
     await new Promise<void>((resolve, reject) => {
         server.once('error', reject)
         const ready = () => { server.off('error', reject); resolve() }
-        if (options.ui) server.listen(actualPort, '127.0.0.1', ready)
-        else server.listen(actualPort, ready)
+        server.listen(actualPort, host, ready)
     }).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'EADDRINUSE') throw new Error(`Port ${actualPort} is in use. Stop that process or choose --port.`)
+        if (error.code === 'EADDRNOTAVAIL') throw new Error(`${hostSourceLabel(source)} 的值 ${JSON.stringify(host)} 無法監聽：這台機器沒有這個位址`)
         throw error
     })
 
-    return { server, port: (server.address() as { port: number }).port }
+    const address = server.address() as AddressInfo
+    return { server, port: address.port, host: address.address }
 }

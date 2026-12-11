@@ -60,8 +60,9 @@ src/
 tests/
 └── serve-host.test.ts         # 新增：位址解析、優先順序、驗證規則的單元測試（檔名由 execute-task 定）
 scripts/
-├── test-http-api.sh           # 可改：新增綁定位址的端到端段落（SCN-001、SCN-002、SCN-004～SCN-008）
-└── ui-http-driver.mts         # 必要時才改：一般模式路由的 startServer 呼叫若因簽章改變需要調整
+├── test-http-api.sh           # 可改：新增綁定位址的端到端段落（SCN-001、SCN-002、SCN-004～SCN-009）
+├── service-manager-driver.mts # 可改：補「啟動指令不含 --host」的斷言（SCN-002）
+└── ui-http-driver.mts         # 必要時才改：一般模式路由的 startServer 呼叫若因簽章改變需要調整（實作後不需要改）
 ```
 
 ### 文件（依 `docs/agents/project.md` 常青文件對照表）

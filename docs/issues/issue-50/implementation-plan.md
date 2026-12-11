@@ -111,7 +111,7 @@
      - **綠燈**：實作後同一命令結束碼 0，`tests 13 / pass 13`。
      - **重構**：把三段式條件與來源標籤表收成 `hostSourceLabel`，同一命令仍 `tests 13 / pass 13`；`pnpm run check` 結束碼 0；`pnpm run test:unit`（加同樣的 `env -u` 前綴）結束碼 0，`tests 46 / pass 46`。
      - **補充**：IPv4 對應的 IPv6 寫法（`::ffff:127.0.0.1`）與展開寫法（`0:0:0:0:0:0:0:1`）由 `net.BlockList` 判為 loopback，這兩個寫法沒有寫進單元測試，只以 `node -e` 手動確認。
-3. 📝 **步驟 3：`startServer`、`serve`、`setup --serve` 接線與端到端測試**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007、SCN-008 的不存在位址、SCN-009）
+3. ✅ **步驟 3：`startServer`、`serve`、`setup --serve` 接線與端到端測試**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007、SCN-008 的不存在位址、SCN-009）
    - 相依：步驟 2；這些 Scenario 核准；TBD-3、TBD-6 定案。
    - 產出：`src/server.ts`、`src/cli/commands/serve.ts`、`src/cli/commands/setup.ts`；`scripts/test-http-api.sh` 新增綁定位址段落；`scripts/service-manager-driver.mts` 補一條「啟動指令不含 `--host`」的斷言（SCN-002，characterization，預期一開始就綠）。
    - 完成判準：
@@ -121,6 +121,17 @@
      - SCN-009 的 UI 部分沿用 `scripts/test-ui-http.sh`，另加 `--ui --host 0.0.0.0` 被拒與 `MEMORIA_HOST=0.0.0.0` 下 UI 仍只聽 `127.0.0.1`。
      - mutation：把預設值改回不帶 host，SCN-001 段落必須失敗。
      - `scripts/ui-http-driver.mts` 的一般模式路由檢查照樣通過。
+   - 完成證據（2026-12-11，工作區基於 `a01decb`；E2E 都以 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME` 執行，跑前 `pnpm run build`，因為 `./cli` 優先用 `dist/cli.mjs`）：
+     - **實作**：`startServer` 的 `options` 加 `host`，在函式內以 `resolveServeHost` 解析（旗標、`MEMORIA_HOST`、`--ui`），一律 `listen(port, host)`；`EADDRNOTAVAIL` 改寫成指名來源與位址的訊息；回傳值加 `host`（取自 `server.address()`）。`serve` 加 `--host <addr>`、啟動訊息改用 `serveUrl`、`--json` 加 `host`。`setup --serve` 的 JSON 步驟加 `host`，人類可讀輸出改用實際位址（`stepLog` 加只影響人類可讀輸出的第 4 個參數，原本寫死 `http://127.0.0.1` 的那一支條件移除，只有 serve 步驟用到它）。非 loopback 警告由 `nonLoopbackWarning` 產生，`serve` 與 `setup --serve` 都印在 stderr。
+     - **端到端段落**：[scripts/test-http-api.sh](../../../scripts/test-http-api.sh) 末尾的「issue-50 綁定位址」段落，逐條標 SCN 編號。每個啟動的伺服器都以 `ss -ltnpH` 確認監聽行程就是 `$!`，再以該 PID 關掉；`cleanup` 也逐一關掉這些 PID。`LAN_IP` 取不到或沒有 `ss` 時以非 0 結束。這台機器的 `LAN_IP` 是 `wlo1` 的私有 IPv4。
+     - **外迴圈紅燈**（`dist` 以 `a01decb` 建置，`startServer` 尚未接線）：`bash scripts/test-http-api.sh` 結束碼 1，既有段落全過，停在 `✗ SCN-001: http://{LAN_IP}:{port}/v1/health 應連線被拒（curl 結束碼 7），實際結束碼 0`，也就是改動前區網連得上。同一個 `dist` 手動執行：`serve --host 0.0.0.0` 與 `serve --ui --host 0.0.0.0` 都是 `error: unknown option '--host'`（結束碼 1）；`MEMORIA_HOST=999.1.1.1 serve` 不報錯、一直監聽到 `timeout 5` 結束（結束碼 124）。
+     - **綠燈**：重建 `dist` 後同一命令結束碼 0，約 7～8 秒；段落輸出逐條對應 SCN-001、SCN-002、SCN-004、SCN-005（空字串、環境變數、旗標蓋過環境變數的兩個方向）、SCN-006、SCN-007（三種位址的人類可讀與 `--json`，以及 `setup --serve` 的人類可讀與 JSON）、SCN-008 三列、SCN-009。實際錯誤訊息（`❌ 執行失敗:` 之後）：`--host 的值 "not-an-ip" 不是 IP 位址（只接受 IP 字面值，例如 127.0.0.1、0.0.0.0、::1）`、`MEMORIA_HOST 的值 "999.1.1.1" 不是 IP 位址（…）`、`--host 的值 "192.0.2.1" 無法監聽：這台機器沒有這個位址`、`--ui 只監聽 127.0.0.1，不接受 --host（收到 "0.0.0.0"）`。
+     - **mutation**：把 `startServer` 改成預設來源時 `listen(port)` 不帶 host（改動前的行為），重建後 `test-http-api.sh` 結束碼 1，停在同一句 `✗ SCN-001: … 應連線被拒（curl 結束碼 7），實際結束碼 0`。還原後重建，`grep -c MUTATION src/server.ts` 為 0，同一命令結束碼 0。
+     - **SCN-002 的 service 定義**：[scripts/service-manager-driver.mts](../../../scripts/service-manager-driver.mts) 補斷言：systemd unit 的 `ExecStart` 整行等於 `… "serve" "--port" "3917" "--json"`、LaunchAgent 的 `ProgramArguments` 以 `serve`、`--port`、`4917`、`--json` 結尾，兩者都不含 `--host` 或 `MEMORIA_HOST`。這是 characterization，`test-service-manager.sh` 一開始就綠（結束碼 0）。另以暫存腳本把 `--host` 塞進兩份產生的內容，同樣的 regex 都判為不符，確認斷言抓得到。
+     - **SCN-009 的位置**：計畫原本把 `--ui --host` 被拒與 `MEMORIA_HOST=0.0.0.0` 下 `--ui` 的檢查放在 `scripts/test-ui-http.sh`。它直接呼叫 `startServer`、不經 CLI，驗不到旗標解析與結束碼，所以改放在 `test-http-api.sh` 的 SCN-009 段落：結束碼 1 與 stderr 三個關鍵字、port 沒有監聽、`MEMORIA_HOST=0.0.0.0` 時只有 `127.0.0.1:{port}`、`LAN_IP` 連線被拒、`/ui/` 回 200、`Host: {LAN_IP}:{port}` 與 `Origin: https://evil.example` 都回 403。`scripts/ui-http-driver.mts` 與 `test-ui-http.sh` 沒改，`test-ui-http.sh` 結束碼 0（含一般模式的 `startServer(0, home)` 路由檢查）。
+     - **SCN-008「沒有任何 port 開始監聽」的限制**：腳本在行程結束後檢查該 port 沒有監聽；行程存活期間沒有輪詢。驗證錯誤在 `listen` 前拋出（程式路徑），`EADDRNOTAVAIL` 本來就沒有監聽成功。
+     - **其他檢查**：`pnpm run check` 結束碼 0；`pnpm run test:unit` 46 個全過；`node dist/cli.mjs serve --help` 列出 `--host <addr>`。
+     - **精煉**：code-simplify 檢查本步驟的 diff，沒有需要改的地方（no-op），沿用上面的綠燈。
 4. 📝 **步驟 4：既有回歸**（SCN-003 的第二個 Then）
    - 相依：步驟 3。
    - 產出：本步驟的證據段。

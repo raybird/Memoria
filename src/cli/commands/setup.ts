@@ -136,7 +136,8 @@ export function registerSetupCommand(program: Command, runtimeLayout: RuntimeLay
                 : path.join(process.cwd(), 'memoria')
 
             let stepStart = Date.now()
-            function stepLog(step: string, ok: boolean, extra: Record<string, unknown> = {}): void {
+            // humanDetail replaces the derived detail in human output only; JSON lines carry `extra` as-is.
+            function stepLog(step: string, ok: boolean, extra: Record<string, unknown> = {}, humanDetail?: string): void {
                 const ms = Date.now() - stepStart
                 if (jsonOut) {
                     console.log(JSON.stringify({ step, ok, ms, ...extra }))
@@ -157,14 +158,13 @@ export function registerSetupCommand(program: Command, runtimeLayout: RuntimeLay
                     readiness: 'Readiness verified',
                     serve: 'Server running'
                 }
-                const detail =
-                    typeof extra.error === 'string' ? extra.error :
+                const detail = humanDetail ??
+                    (typeof extra.error === 'string' ? extra.error :
                     typeof extra.path === 'string' ? extra.path :
                     typeof extra.home === 'string' ? extra.home :
-                    typeof extra.port === 'number' ? `http://127.0.0.1:${extra.port}` :
                     typeof extra.reason === 'string' ? extra.reason :
                     typeof extra.mode === 'string' ? `${extra.mode} mode` :
-                    undefined
+                    undefined)
                 const icon = ok ? '✓' : '✗'
                 console.log(`${icon} ${labels[step] ?? step}${detail ? `: ${detail}` : ''}`)
             }
@@ -496,10 +496,12 @@ export function registerSetupCommand(program: Command, runtimeLayout: RuntimeLay
             // Step 6 (optional): serve
             if (opts.serve) {
                 stepStart = Date.now()
-                const { startServer } = await import('../../server.js')
+                const { startServer, nonLoopbackWarning, serveUrl } = await import('../../server.js')
                 const port = opts.port ? Number(opts.port) : undefined
-                const { server, port: actualPort } = await startServer(port, setupPaths.memoriaHome)
-                stepLog('serve', true, { port: actualPort })
+                const { server, port: actualPort, host } = await startServer(port, setupPaths.memoriaHome)
+                const warning = nonLoopbackWarning(host, actualPort)
+                if (warning) console.error(warning)
+                stepLog('serve', true, { port: actualPort, host }, serveUrl(host, actualPort))
 
                 const shutdown = () => { server.close(); closeAllConnections(); process.exit(0) }
                 process.on('SIGINT', shutdown)

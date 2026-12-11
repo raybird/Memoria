@@ -66,6 +66,9 @@ try {
     assert.match(linuxSpec.content, /ExecStart="\/opt\/Node Runtime\/bin\/node" "\/opt\/Memoria Runtime\/dist\/cli\.mjs" "serve"/)
     assert.match(linuxSpec.content, /Environment="MEMORIA_HOME=.*linux data %% root"/)
     assert.match(linuxSpec.content, /WorkingDirectory=".*linux data %% root"/)
+    // issue-50 SCN-002: the unit carries no host, so the service binds serve's default (127.0.0.1).
+    assert.match(linuxSpec.content, /^ExecStart="\/opt\/Node Runtime\/bin\/node" "\/opt\/Memoria Runtime\/dist\/cli\.mjs" "serve" "--port" "3917" "--json"$/m)
+    assert.doesNotMatch(linuxSpec.content, /--host|MEMORIA_HOST/)
 
     await installUserService(linuxSpec, { start: true }, linuxRunner)
     assert.equal(await fs.readFile(linuxSpec.definitionPath, 'utf8'), linuxSpec.content)
@@ -107,6 +110,9 @@ try {
     assert.match(macSpec.content, /<string>\/opt\/homebrew\/bin\/node<\/string>/)
     assert.match(macSpec.content, /Application Support\/Memoria\/dist\/cli\.mjs/)
     assert.match(macSpec.content, /mac data &amp; root/)
+    // issue-50 SCN-002: same for the LaunchAgent.
+    assert.match(macSpec.content, /<string>serve<\/string>\s*<string>--port<\/string>\s*<string>4917<\/string>\s*<string>--json<\/string>\s*<\/array>/)
+    assert.doesNotMatch(macSpec.content, /--host|MEMORIA_HOST/)
 
     await installUserService(macSpec, { start: true }, macRunner)
     assert.equal(await fs.readFile(macSpec.definitionPath, 'utf8'), macSpec.content)
