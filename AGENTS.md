@@ -245,7 +245,8 @@ Start with `./cli serve` (default port 3917, override via `MEMORIA_PORT`; listen
 
 All responses are `MemoriaResult<T>` JSON with `evidence[]`, `confidence`, `latency_ms`. Preserve this envelope when adding endpoints or public core methods.
 
-Plain `serve` (not `--ui`) refuses, before routing and without reading the body (issue-51): any `Origin` header → `403`; while bound to a loopback address, a `Host` other than `localhost`, `127.0.0.1` or `[::1]` with the server's port → `403` (a non-loopback bind skips this check); a `POST` with a body whose `Content-Type` is not `application/json` → `415`. These are `{ok:false,error}` like the existing `400`/`404`/`413`. Callers in this repo (SDK, adapters, curl examples, `scripts/test-*.sh`) send no `Origin` and JSON bodies as `application/json`; keep new callers that way. Details in `docs/API.md` §Requests the server refuses.
+Plain `serve` (not `--ui`) refuses, before routing and without reading the body (issue-51): any `Origin` header → `403`; while bound to a loopback address, a `Host` whose name is not `localhost`, `127.0.0.1`, `[::1]` or the bound address → `403` (the port is not compared; a non-loopback bind skips this check); a `POST` with a body whose `Content-Type` is not `application/json` → `415`. These are `{ok:false,error}` like the existing `400`/`404`/`413`. Callers in this repo (SDK, adapters, curl examples, `scripts/test-*.sh`) send no `Origin` and JSON bodies as `application/json`; keep new callers that way. Details in `docs/API.md` §Requests the server refuses.
+
 Recall hits promoted from git summaries additionally carry `hit.source` (`{type, repository, branch?, tag?, base_sha?, head_sha, summary_id}`).
 A hit from a state memory (`remember --verify`, issue-32) carries `verify`, the re-check command verbatim; its as-of date is the hit's `timestamp`, and the server never runs it. `/v1/brief` items carry the same `verify` (high-utility and pinned items add `verify_as_of`).
 

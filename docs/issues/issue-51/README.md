@@ -74,7 +74,7 @@
 
 ```text
 src/
-├── server.ts              # 已改：checkRequest、requestHasBody 與 createServer 的路由前檢查；綁定位址取自 server.address()
+├── server.ts              # 已改：checkRequest、requestHasBody、bindFacts 與 createServer 的路由前檢查；綁定位址取自 server.address()
 ├── ui/router.ts           # 不可觸及：只作對照
 ├── sdk.ts、adapter/       # 不改：已送 application/json、不送 Origin（步驟 1 確認）
 └── core/                  # 不可觸及
@@ -82,7 +82,7 @@ tests/
 └── request-guard.test.ts  # 新增：Origin、Host、Content-Type 判斷的單元測試
 scripts/
 └── test-http-api.sh       # 已改：新增 issue-51 cross-origin guard 段落
-docs/issues/issue-51/probe/ # 探測與手動證據腳本（步驟 1 的標頭擷取、SCN-003 的 Chrome、SCN-005 的呼叫端）
+docs/issues/issue-51/probe/ # 探測與手動證據腳本（步驟 1 的標頭擷取、SCN-003 的 Chrome、SCN-005 的呼叫端、TBD-9 的埠轉發）
 ```
 
 ### 文件（依 `docs/agents/project.md`「HTTP 端點契約」列）
@@ -193,7 +193,7 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: `be1e9ed`
 - **核准來源**: 2026-12-11 協調者向使用者提問「issue-51 的驗收條件與待確認事項是否核准？」，附九條劇本的重點、「照文件的建議核准」的建議與 `downstream-http-sidecar` 標頭的調查結果，使用者回覆「51 核准」：核准 SCN-001～SCN-009（依 `e4b9543` 的寫法），TBD-1～TBD-8 照各列建議解決（經協調者轉述）。2026-12-11 規格修訂後重新核准：協調者轉述審查 review-3a34aa6 的兩項需決策（TBD-9 埠轉發換了本機埠會被擋、TBD-10 綁在其他 loopback 位址時自己印出的網址會被擋），提問「要照這個建議（第 1 題 B、第 2 題 A）修訂 issue-51 的驗收劇本並實作嗎？」，使用者回覆「好照建議」：重新核准 SCN-004 與 SCN-009；兩題選的是協調者的建議，不是 reviewer 的建議（經協調者轉述）
 
 全部 Scenario 於 2026-12-11 核准
@@ -218,8 +218,8 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
   - 一個對照組證明擷取器記得到 `Origin`：以 curl 手動加上 `Origin` 標頭的請求，紀錄中要看得到它。
   - TBD-4 有答案，或使用者明確接受在沒有答案的情況下推進。
 - **CI 上的覆蓋**（2026-12-11）：
-  - CI 會跑：`tests/request-guard.test.ts`（static job 與 min-node-smoke 的 `test:unit`），以及 `scripts/test-http-api.sh` 的 issue-51 段落（http-mcp 組，Ubuntu）。這一段沿用 issue-50 段落的 `ss` 與綁定輔助函式，不需要瀏覽器；SCN-008 以 curl 帶 `Host: memoria:P` 打 127.0.0.1 模擬容器服務名稱，不需要特定網路介面。
-  - CI 不會跑：SCN-003 的瀏覽器情境與 DNS rebinding 的瀏覽器模擬，因為 CI 沒有 Chrome。這兩項靠本機手動證據：`probe/run-browser-check.sh`，改動前後各跑一次，結果記在實作計畫步驟 3。SCN-005 的 Node 22.16.0 SDK 呼叫同樣是本機手動證據（`probe/check-callers.sh`，步驟 4）；CI 的 min-node-smoke 只跑 `test:unit` 與 `test-smoke`。
+  - CI 會跑：`tests/request-guard.test.ts`（static job 與 min-node-smoke 的 `test:unit`），以及 `scripts/test-http-api.sh` 的 issue-51 段落（http-mcp 組，Ubuntu）。這一段沿用 issue-50 段落的 `ss` 與綁定輔助函式，不需要瀏覽器；SCN-008 以 curl 帶 `Host: memoria:P` 打 127.0.0.1 模擬容器服務名稱，不需要特定網路介面。SCN-004 綁 `127.0.0.2` 與 `::ffff:127.0.0.1` 的區塊也在這一段，Linux 的 loopback 介面涵蓋整個 `127.0.0.0/8`。
+  - CI 不會跑：SCN-003 的瀏覽器情境與 DNS rebinding 的瀏覽器模擬，因為 CI 沒有 Chrome。這兩項靠本機手動證據：`probe/run-browser-check.sh`，改動前後各跑一次，結果記在實作計畫步驟 3。SCN-005 的 Node 22.16.0 SDK 呼叫同樣是本機手動證據（`probe/check-callers.sh`，步驟 4）；真的 TCP 轉發器經轉發埠連線也是（`probe/run-port-forward-check.sh`，步驟 6）；CI 的 min-node-smoke 只跑 `test:unit` 與 `test-smoke`。
 
 ## 待確認事項
 
@@ -252,4 +252,4 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 **建立日期**: 2026-12-11  
 **分級**: Medium — 集中在 `server.ts` 的請求入口，加單元測試、一支 E2E 腳本與 HTTP 契約文件；不動 core 與 schema  
 **風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；呼叫端與 Chrome 實際送出的標頭已由步驟 1 確認，風險等級不變\
-**狀態**: 實作中
+**狀態**: 待審查

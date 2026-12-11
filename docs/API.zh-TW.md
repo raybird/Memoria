@@ -61,12 +61,12 @@ curl -sS -X POST http://localhost:3917/v1/recall \
 | 請求 | 狀態碼 | `error` 開頭 |
 |---|---|---|
 | 帶任何 `Origin` 標頭，不分方法與路徑（含 `Origin: null`）。瀏覽器會在每個能寫入的跨來源請求，以及同源的 `POST` 加上它 | `403` | `Forbidden: cross-origin request rejected` |
-| 伺服器綁在 loopback 位址（預設的 `127.0.0.1`，或 `::1`）時，`Host` 不是 `localhost`、`127.0.0.1` 或 `[::1]` 加上伺服器的 port。DNS rebinding 的網頁在這裡送的是它自己的網域。沒有 `Host` 的請求放行 | `403` | `Forbidden: Host header` |
+| 伺服器綁在 loopback 位址（預設的 `127.0.0.1`、`::1`，或 `127.0.0.2` 這類其他位址）時，`Host` 的名稱不是 `localhost`、`127.0.0.1`、`[::1]`，也不是啟動訊息印出的綁定位址（例如 `127.0.0.2` 或 `[::ffff:127.0.0.1]`）。只比對名稱、不分大小寫，不比對埠號，所以經 SSH 通道或 port-forward 從其他本機埠連線也可以，但埠號必須是數字。同一個位址的其他寫法（`127.1`、展開的 IPv6）會被拒。DNS rebinding 的網頁在這裡送的是它自己的網域。沒有 `Host` 的請求放行 | `403` | `Forbidden: Host header` |
 | 有 body 的 `POST`，`Content-Type` 沒有或不是 `application/json`（可以帶 `; charset=utf-8` 這類參數）。沒有 body 的 `POST`（例如 `/v1/wiki/build`）不需要 `Content-Type` | `415` | `Unsupported Media Type` |
 
 依上表順序檢查，在讀 body 之前完成，被拒的請求不會改變任何東西。回應是 `{ok: false, error}`，沒有 `meta`，與既有的 `400`、`404`、`413` 相同。伺服器綁在非 loopback 位址（`--host 0.0.0.0` 或 `MEMORIA_HOST`）時不檢查 `Host`，因為其他容器以服務名稱連入；`Origin` 與 `Content-Type` 的檢查照舊。殘餘風險見[維運指南](OPERATIONS.md#http-server-exposure)。
 
-瀏覽器以外的呼叫端只要不送 `Origin` 標頭、透過 `http://localhost:<port>`、`http://127.0.0.1:<port>` 或 `http://[::1]:<port>` 連線（用戶端會送出相符的 `Host`），並以 `application/json` 送 JSON body，就不需要任何修改。SDK、`memoria adapter` 與它的 hooks、本文件的 curl 範例都符合。
+瀏覽器以外的呼叫端只要不送 `Origin` 標頭、透過 `localhost`、`127.0.0.1`、`[::1]` 或 `serve` 印出的網址連線，埠號是伺服器的或轉發過的都可以（用戶端會送出相符的 `Host`），並以 `application/json` 送 JSON body，就不需要任何修改。SDK、`memoria adapter` 與它的 hooks、本文件的 curl 範例都符合。
 
 `top_k`（`POST /v1/recall`、`POST /v1/wiki/file-query` 的 body，以及 `GET /v1/brief` 的查詢參數）必須是 1～100 的整數，超出範圍或不是整數的數字回 `400` 並指出 `top_k` 與範圍，和 CLI 的 `--top-k` 同一規則（body 裡不是數字的值會先被型別檢查擋下，同樣回 `400`）；省略時沿用該端點的預設值。
 

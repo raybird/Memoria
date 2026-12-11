@@ -264,9 +264,12 @@ async function readValidatedBody<S extends z.ZodTypeAny>(
 // to drive it. Three checks run before routing, none of which reads the body:
 //   - any Origin header → 403. Browsers attach Origin to every cross-origin write (fetch, no-cors fetch,
 //     form posts), while the SDK, the adapters and curl never send one (issue-51 step 1 probe).
-//   - bound to loopback, a Host that is not localhost / 127.0.0.1 / [::1] with this port → 403. That is
-//     what stops DNS rebinding, whose same-origin GETs carry no Origin. A non-loopback bind is
-//     deliberate exposure (containers connect by service name), so Host is not checked there.
+//   - bound to loopback, a Host whose name is not localhost / 127.0.0.1 / [::1] / the bound address → 403.
+//     That is what stops DNS rebinding, whose same-origin GETs carry no Origin and whose Host is always
+//     the attacker's domain name. Only the name is compared, so port forwarding to another local port
+//     keeps working (TBD-9); the port must still be digits. The bound address is accepted so the URL
+//     serve prints works on any loopback bind (TBD-10). A non-loopback bind is deliberate exposure
+//     (containers connect by service name), so Host is not checked there.
 //   - a POST with a body must be application/json → 415, so any cross-origin write would need a CORS
 //     preflight, which this server never answers.
 export type RequestFacts = {
@@ -275,21 +278,23 @@ export type RequestFacts = {
     host?: string
     contentType?: string
     hasBody: boolean
-    /** The port the server listens on. */
-    port: number
-    /** True when the server is bound to a loopback address (see isLoopbackHost). */
+    /** True when the server is bound to a loopback address, or its address is unknown (see bindFacts). */
     checkHost: boolean
+    /** The bound address as a Host name (IPv6 in brackets), accepted besides localhost / 127.0.0.1 / [::1]. */
+    boundHost?: string
 }
 
 export type RequestRejection = { status: 403 | 415; error: string }
 
 const LOCAL_HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-function isLocalHostHeader(host: string, port: number): boolean {
-    const match = /^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/.exec(host)
+// Host is `name` or `name:digits`, the name an IPv6 literal in brackets or anything without a colon.
+// The port is not compared; the name is compared as text, case-insensitively.
+function isLocalHostHeader(host: string, boundHost: string | undefined): boolean {
+    const match = /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(host)
     if (!match) return false
-    const hostPort = match[2] === undefined ? 80 : Number(match[2])
-    return LOCAL_HOST_NAMES.has(match[1].toLowerCase()) && hostPort === port
+    const name = match[1].toLowerCase()
+    return LOCAL_HOST_NAMES.has(name) || (boundHost !== undefined && name === boundHost.toLowerCase())
 }
 
 function isJsonContentType(contentType: string | undefined): boolean {
@@ -300,8 +305,9 @@ export function checkRequest(facts: RequestFacts): RequestRejection | null {
     if (facts.origin !== undefined) {
         return { status: 403, error: `Forbidden: cross-origin request rejected; requests with an Origin header (${JSON.stringify(facts.origin)}) are not accepted, send the request without Origin from a non-browser client` }
     }
-    if (facts.checkHost && facts.host !== undefined && !isLocalHostHeader(facts.host, facts.port)) {
-        return { status: 403, error: `Forbidden: Host header ${JSON.stringify(facts.host)} does not name this server; while bound to loopback only localhost, 127.0.0.1 or [::1] with port ${facts.port} is accepted` }
+    if (facts.checkHost && facts.host !== undefined && !isLocalHostHeader(facts.host, facts.boundHost)) {
+        const names = ['localhost', '127.0.0.1', '[::1]', ...(facts.boundHost !== undefined && !LOCAL_HOST_NAMES.has(facts.boundHost) ? [facts.boundHost] : [])]
+        return { status: 403, error: `Forbidden: Host header ${JSON.stringify(facts.host)} does not name this server; while bound to loopback only the host names ${names.join(', ')} are accepted (any port)` }
     }
     if (facts.method === 'POST' && facts.hasBody && !isJsonContentType(facts.contentType)) {
         return { status: 415, error: `Unsupported Media Type: a POST body must be sent with Content-Type: application/json (got ${facts.contentType === undefined ? 'none' : JSON.stringify(facts.contentType)})` }
@@ -316,19 +322,24 @@ export function requestHasBody(headers: http.IncomingHttpHeaders): boolean {
     return Number.isFinite(length) && length > 0
 }
 
-// The bind address is read from the listening socket, so the Host check follows where the server
-// actually listens rather than what a caller meant to pass.
+// Takes server.address(), so the Host check follows where the server actually listens rather than
+// what a caller meant to pass. The bound address is kept in the form Node reports it, which is the
+// form serve prints (serveUrl); other spellings of the same address are not normalized (TBD-10).
+// An unknown address (not listening, or a pipe) keeps the check on.
+export function bindFacts(address: string | AddressInfo | null): Pick<RequestFacts, 'checkHost' | 'boundHost'> {
+    if (address === null || typeof address === 'string') return { checkHost: true }
+    if (!isLoopbackHost(address.address)) return { checkHost: false }
+    return { checkHost: true, boundHost: isIP(address.address) === 6 ? `[${address.address}]` : address.address }
+}
+
 function requestFacts(req: IncomingMessage, server: http.Server): RequestFacts {
-    const bound = server.address()
-    const address = bound !== null && typeof bound === 'object' ? bound : undefined
     return {
         method: req.method ?? 'GET',
         origin: req.headers.origin,
         host: req.headers.host,
         contentType: req.headers['content-type'],
         hasBody: requestHasBody(req.headers),
-        port: address?.port ?? req.socket.localPort ?? 0,
-        checkHost: address === undefined || isLoopbackHost(address.address)
+        ...bindFacts(server.address())
     }
 }
 

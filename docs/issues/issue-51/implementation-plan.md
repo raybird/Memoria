@@ -34,6 +34,7 @@
   - 輸入：method、`Origin`、`Host`、`Content-Type`、是否有 body、綁定位址是否為 loopback。
   - 輸出：放行，或 `{status, error}`。
   - 規則：帶 `Origin` 一律拒絕（TBD-1 (a)）；綁在 loopback 時 Host 只接受本機名稱加 port，沒有 Host 放行（TBD-2 (a)）；有 body 的 POST 要求 `application/json`（TBD-3 (b)）。
+  - NOTE（2026-12-11，TBD-9、TBD-10）：Host 規則改為只比對名稱、不比對埠號，另接受實際綁定的位址；見步驟 6。
   - 放在 `src/server.ts` 或旁邊的小模組，不進 `src/core/`。
 - **在 `createServer` 的路由比對前呼叫**：
   - Origin 與 Host 不需要 body，在讀 body 前判斷。
@@ -60,6 +61,8 @@
 | `curl -X POST ... -H 'Content-Type: application/json' -d '{...}'` | 200 | 不變 |
 | 瀏覽器網頁對 `http://localhost:3917` 送 `text/plain` POST | 200，寫入記憶 | 403，不執行 |
 | DNS rebinding 後以攻擊者網域讀 `/v1/brief` | 200，讀得到記憶 | 403（綁在 loopback 時） |
+| `ssh -L 9000:localhost:3917` 後以 `http://localhost:9000` 連線 | 200 | 不變（TBD-9；步驟 6 之前會是 403） |
+| `serve --host 127.0.0.2` 後連它印出的 `http://127.0.0.2:3917` | 200 | 不變（TBD-10；步驟 6 之前會是 403） |
 | 容器內以 `http://memoria:3917` 連入（`--host 0.0.0.0`） | 200 | 不變（依 TBD-2 (a)） |
 
 ## 風險與首要驗證
@@ -148,6 +151,7 @@
      - 綠燈：實作後同一個命令 exit 0，19 項全過；`pnpm run check` 通過。全套 `pnpm run test:unit` 見步驟 4。
      - 重構：code-simplify 檢視後沒有要改的地方（三條規則各一個 if、兩個小輔助函式，沒有重複），記 no-op，最終狀態的綠燈見步驟 4 與 rebase 後的重跑。
      - 與計畫的差異：計畫的輸入「綁定位址是否為 loopback」由呼叫端算好傳入（欄位 `checkHost`），`port` 也一併傳入，因為 Host 要比對伺服器自己的 port。Host 沒帶 port 時視為 80（HTTP 的預設 port）；名稱比對不分大小寫。這兩點是「本機名稱加 port」的實作細節，沒有改變核准的規則。
+     - NOTE（2026-12-11）：步驟 6 依 TBD-9、TBD-10 改了 Host 規則，`port` 欄位換成 `boundHost`，沒帶 port 的 Host 改為放行；上面的紅綠燈證據描述的是當時的規則。
 3. ✅ **步驟 3：接進 `createServer` 與端到端測試**（SCN-001～SCN-004、SCN-006～SCN-008）
    - 相依：步驟 2。
    - 產出：`src/server.ts`（視 TBD-2 另改 `src/cli/commands/serve.ts`）；`scripts/test-http-api.sh` 新增「cross-origin guard」段落。
@@ -174,7 +178,7 @@
        - 拿掉 Origin 檢查：單元測試 5 項失敗；E2E 停在「✗ SCN-001: 應回 403，實際 415」（Origin 不擋了，改由 Content-Type 擋）。再用去掉 SCN-001 區塊的暫存副本跑，停在「✗ SCN-002 remember: 應回 403，實際 200」。SCN-001 與 SCN-002 都會失敗。
        - 拿掉 Host 檢查：單元測試 4 項失敗；E2E 停在「✗ SCN-004 Host evil.example:P: 應回 403，實際 200」。
        - 拿掉 Content-Type 檢查：單元測試 1 項失敗；E2E 停在「✗ SCN-006 text/plain: 應回 415，實際 200」。
-       - Host 檢查一律開啟（不看綁定位址）：單元測試不受影響（`requestFacts` 沒有單元測試）；E2E 先停在 issue-50 的「✗ SCN-004: http://LAN_IP:P/v1/health 應回 200，實際 403」，用去掉 issue-50 SCN 區塊的暫存副本跑則停在「✗ SCN-008 Host memoria:P: 應回 200，實際 403」。
+       - Host 檢查一律開啟（不看綁定位址）：單元測試不受影響（`requestFacts` 沒有單元測試；步驟 6 依 TBD-12 抽出 `bindFacts` 補上）；E2E 先停在 issue-50 的「✗ SCN-004: http://LAN_IP:P/v1/health 應回 200，實際 403」，用去掉 issue-50 SCN 區塊的暫存副本跑則停在「✗ SCN-008 Host memoria:P: 應回 200，實際 403」。
      - SCN-003 與 DNS rebinding（手動，CI 沒有 Chrome）：`docs/issues/issue-51/probe/run-browser-check.sh` 起一個真的 `memoria serve`（預設 127.0.0.1、暫存 `MEMORIA_HOME`），`browser-check.mjs` 以 headless Chrome 159 開步驟 1 的攻擊頁，再開 `http://evil.example:P/v1/brief`（`--host-resolver-rules` 對到 127.0.0.1）並在那份文件裡以同源 `fetch` 讀寫。伺服器回的狀態碼從 Chrome 的 net log 讀（no-cors 與 iframe 表單的結果 JavaScript 看不到）。前後比對 `/v1/stats` 的 sessions、events 與 knowledge 目錄的檔案和修改時間。
        - 改動前（`src/server.ts` 暫時換回 `main` 的版本並 build）：exit 1。三種跨來源寫入、rebinding 的導覽、GET 與 POST 全部 `HTTP/1.1 200 OK`；rebinding 頁讀到 `/v1/brief` 的內容；stats 從 `0/0` 變 `3/0`，wiki 頁面被重建、多了 `Daily/2026-12-11.md`。
        - 改動後：exit 0。六個請求全部 `HTTP/1.1 403 Forbidden`（跨來源三個帶 `Origin: http://127.0.0.1:Q`；rebinding 的導覽與 GET 沒有 Origin，被 Host 檢查擋下；rebinding 的 POST 帶 `Origin: http://evil.example:P`）；rebinding 頁的 GET 讀到的是 403 的錯誤訊息；stats 維持 `0/0`，knowledge 目錄的檔案與修改時間完全相同。
@@ -214,6 +218,44 @@
      - `pnpm run release:docs-check` exit 0（「Release doc sync check passed for v2.0.0」）。
      - README 概述與「與 issue-50 的關係」改成連到 `../issue-50/README.md`。
 
+6. ✅ **步驟 6：依 review-3a34aa6 的決定修正 Host 規則**（SCN-004、SCN-009 重新核准；TBD-9～TBD-12）
+   - 相依：步驟 1～5；SCN-004、SCN-009 於 2026-12-11 重新核准（`be1e9ed`）。
+   - 產出：`src/server.ts` 的 Host 比對與 `bindFacts`；`tests/request-guard.test.ts`；`scripts/test-http-api.sh` 的 SCN-004；`probe/run-port-forward-check.sh`；步驟 5 列的文件同步新規則，`AGENTS.md` 補空行（TBD-11）。
+   - 完成判準：
+     - 紅燈是斷言失敗，不是 import 錯誤；外迴圈在改動前的程式上失敗。
+     - 本機名稱換了埠號放行（單元與 E2E）；綁 `127.0.0.2` 時它印出的網址回 200、`evil.example` 回 403；攻擊者的名稱不論埠號都回 403；埠號語法不對（`localhost:9000@evil.example`、`localhost:1:2`）仍回 403。
+     - `probe/run-browser-check.sh` 仍全部擋下；真的 TCP 轉發器經轉發埠以 `http://localhost:{轉發埠}` 讀寫回 200。
+     - 只為規則改變修改既有的 issue-51 斷言，逐項列出；不動 issue-50 與更早的測試。
+   - **證據（2026-12-11）**：
+     - 實作：
+       - Host 只比對名稱：Host 須符合「名稱」或「名稱:數字」，名稱是方括號內的 IPv6 字面值或不含冒號的字串；埠號不比對。名稱不分大小寫，等於 `localhost`、`127.0.0.1`、`[::1]` 或綁定位址時放行。
+       - `bindFacts(server.address())`（TBD-12 抽出的純函式）：位址未知（還沒監聽或是 pipe）時檢查 Host、沒有綁定位址；非 loopback 時不檢查；loopback 時檢查，綁定位址是 Node 回報的 `address`，IPv6 加方括號。`requestFacts` 改用它，`RequestFacts` 的 `port` 欄位換成 `boundHost`。
+       - 錯誤訊息改成 `Forbidden: Host header "…" does not name this server; while bound to loopback only the host names localhost, 127.0.0.1, [::1]（綁在其他位址時再加上它） are accepted (any port)`，開頭 `Forbidden: Host header` 與文件相同。
+     - IPv6 綁定位址的比對規則：以文字比對 Node 回報的形式，不做正規化。Node 會把綁定位址轉成固定的寫法（實測 `--host 0:0:0:0:0:0:0:1` 回報 `::1`、`::FFFF:7f00:1` 回報 `::ffff:127.0.0.1`、`127.000.0.1` 回報 `127.0.0.1`），`serve` 印出的網址（`serveUrl`）用的就是這個形式，所以印出的網址一定能用；單元測試以 `serveUrl` 的輸出逐一驗 `127.0.0.1`、`127.0.0.2`、`127.255.255.254`、`::1`、`::ffff:127.0.0.1`。大小寫不分（`[::FFFF:127.0.0.1]` 放行）。同一個位址的其他寫法被拒：`[::ffff:7f00:1]`、`[0:0:0:0:0:0:0:1]`、`127.1`。限制：瀏覽器依 URL 標準會把 `http://[::ffff:127.0.0.1]:P` 改寫成 `[::ffff:7f00:1]`（`new URL` 實測），所以綁在 IPv4 對應位址時，用瀏覽器開印出的網址會回 403；一般模式本來就不服務瀏覽器，curl、SDK 照印出的網址送不受影響。
+     - 單元紅燈：先放一個保留舊規則的 `bindFacts` 空殼（不給綁定位址、Host 照舊比對 port），`node --import tsx --test tests/request-guard.test.ts` exit 1，27 項中 5 項失敗，都是 `AssertionError`：換了埠號的本機名稱、沒帶埠號的本機名稱、綁定位址本身、`bindFacts` 的綁定位址、印出的網址。
+     - 單元綠燈：實作後同一個命令 exit 0，27 項全過。
+     - 外迴圈紅燈：`src/server.ts` 暫時換回步驟 3 的版本並 build，`bash scripts/test-http-api.sh` exit 1，停在「✗ SCN-004 Host localhost:9000: 應回 200，實際 403」，錯誤訊息是舊的「…with port P is accepted」。
+     - 外迴圈綠燈：還原並 build，`bash scripts/test-http-api.sh` exit 0，issue-51 SCN-004 輸出：
+       - 綁 127.0.0.1：`evil.example:P`、`evil.example:9000`、`127.0.0.1.nip.io:P`、`127.0.0.2:P`、`memoria:P`、`127.0.0.1.evil.example:9000`、`localhost.evil.example:9000`、`localhost:9000@evil.example`、`localhost:1:2` 回 403；`localhost:P`、`127.0.0.1:P`、`[::1]:P`、`localhost:9000` 回 200。
+       - 綁 `127.0.0.2`：從啟動訊息讀出的 `http://127.0.0.2:P/v1/brief` 回 200，Host `localhost:9000` 回 200，Host `evil.example:P` 回 403。
+       - 綁 `::ffff:127.0.0.1`：印出的 `http://[::ffff:127.0.0.1]:P/v1/brief` 回 200，另兩個同上。
+     - mutation（改完重新 build，跑單元測試與 `test-http-api.sh`，跑完還原，`cmp` 確認與原檔相同）：
+       - 不給綁定位址（`bindFacts` 在 loopback 時只回 `checkHost: true`）：單元 2 項失敗；E2E 停在「✗ SCN-004 127.0.0.2 印出的網址 http://127.0.0.2:P: 應回 200，實際 403」。
+       - 埠號不檢查語法（`(?::\d+)?` 改成 `(?::.*)?`）：單元 1 項失敗；E2E 停在「✗ SCN-004 Host localhost:9000@evil.example: 應回 403，實際 200」。
+     - 埠轉發（手動，`probe/run-port-forward-check.sh`）：起真的 `memoria serve --port 0`（預設 127.0.0.1），另起一個 `node:net` 的 TCP 轉發器（只搬位元組，不動請求，等同 `ssh -L`），從轉發埠送請求。
+       - 改動後 exit 0：`http://localhost:{轉發埠}` 的 GET `/v1/health`、GET `/v1/brief`、POST `/v1/remember`，與 `http://127.0.0.1:{轉發埠}/v1/stats` 都回 200；直連的 stats 是 `1/1`（經轉發寫入的那一筆）；同一個轉發埠帶 `Host: evil.example:{轉發埠}` 回 403。
+       - 改動前（`src/server.ts` 暫時換回步驟 3 的版本並 build）exit 1：四個請求都回 403，與 review-3a34aa6 的重現相同。
+     - 瀏覽器（手動）：`probe/run-browser-check.sh` 對新的 build exit 0，六個請求都是 `HTTP/1.1 403 Forbidden`，rebinding 的 GET 讀到新的 Host 錯誤訊息，stats 維持 `0/0`，knowledge 目錄沒變，Chrome 自己結束、沒有殘留。
+     - 既有呼叫端：`probe/check-callers.sh`（Node 22.16.0 與 22.20.0）exit 0，結果與步驟 4 相同。
+     - 因規則改變而修改的既有 issue-51 斷言（其他既有斷言只把測試資料的 `port: PORT` 換成 `boundHost: '127.0.0.1'`，期望值沒變）：
+       - `tests/request-guard.test.ts`「refuses a local name with another port」（`localhost:8080` → 403）改為「accepts a local name with another port」（→ 放行）。
+       - 同檔「treats a Host without port as port 80」（`localhost` → 403，只有 port 80 放行）改為「accepts a local name without port」（→ 放行）。
+       - 同檔「refuses names that only look local」的期望值沒變（綁 127.0.0.1 時 `127.0.0.2:P`、`[::ffff:127.0.0.1]:P` 仍 403），標題補上「other loopback addresses than the bound one」。
+       - `scripts/test-http-api.sh` SCN-004 段落：原有六列的期望值沒變，標題與檔頭註解改成新規則，另加列與兩個綁定位址的區塊。
+       - issue-50 與更早的測試沒有改。
+     - 靜態檢查：`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`（73 項全過，原 65 項加本步驟 8 項）、`pnpm run release:docs-check`、`bash -n` 兩支改過或新增的腳本，都 exit 0。
+     - 文件：`docs/API.md` 與 `.zh-TW.md` 的 Host 列與非瀏覽器呼叫端的條件、`AGENTS.md`（含 TBD-11 的空行）、`docs/OPERATIONS.md` 的 Host 說明與反向代理那一點（補上埠轉發可用、接受綁定位址）、`CHANGELOG.md` `[Unreleased]` 的兩筆 issue-51 條目，都改成新規則。TBD-13 決定不修，文件不加說明。
+
 ## 測試策略
 
 | 驗收編號 | 測試層級與策略 |
@@ -221,7 +263,7 @@
 | SCN-001 | `scripts/test-http-api.sh` cross-origin guard 段落：重現協調者的實測請求，斷言 403 與 telemetry 筆數不變 |
 | SCN-002 | 同一段落逐列送出、前後比對狀態；判斷規則另由單元測試覆蓋 |
 | SCN-003 | 手動證據：headless Chrome 跑攻擊頁（步驟 1 的探測、步驟 3 以 `probe/run-browser-check.sh` 對改動前後的真伺服器各跑一次）；CI 沒有瀏覽器 job |
-| SCN-004 | 單元測試覆蓋五個 Host；`test-http-api.sh` 以 `-H 'Host: ...'` 端到端驗 403 與 200 |
+| SCN-004 | 單元測試覆蓋各種 Host、埠號語法、綁定位址與 `bindFacts`；`test-http-api.sh` 以 `-H 'Host: ...'` 端到端驗 403 與 200，另以 `--host 127.0.0.2`、`::ffff:127.0.0.1` 啟動驗印出的網址；埠轉發以 `probe/run-port-forward-check.sh` 手動驗 |
 | SCN-005 | 步驟 1 的標頭擷取；步驟 4 的 CI Parity 全套回歸 |
 | SCN-006 | 單元測試覆蓋四種 Content-Type；`test-http-api.sh` 端到端驗四種 Content-Type 的 200 與 415 |
 | SCN-007 | `test-http-api.sh` 既有的 `POST /v1/wiki/build`（沒有 Content-Type）照樣通過，issue-51 段落另有一次明確斷言 |
@@ -240,3 +282,4 @@
 - [x] 既有腳本沒有為了遷就規則而改請求標頭
 - [x] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
 - [x] 本輪不推送、不合併、不發版
+- [x] review-3a34aa6 決定要修的 TBD-9～TBD-12 已修，SCN-004、SCN-009 已重新核准（步驟 6）

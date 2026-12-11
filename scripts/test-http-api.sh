@@ -494,7 +494,8 @@ echo "  --ui --host 被拒（結束碼 1）；MEMORIA_HOST=0.0.0.0 時 --ui 仍�
 
 # ---------------------------------------------------------------------------------------------------
 # issue-51: plain-mode guard against browser cross-origin requests and DNS rebinding. Any Origin → 403;
-# while bound to loopback, a Host that is not localhost / 127.0.0.1 / [::1] with the server port → 403;
+# while bound to loopback, a Host whose name is not localhost / 127.0.0.1 / [::1] / the bound address → 403
+# (the port is not compared; TBD-9, TBD-10);
 # a POST with a body whose Content-Type is not application/json → 415. Each refused write is compared
 # with the state it would have changed, and every state probe is then shown to move under the same
 # request without Origin, so "unchanged" can never come from a probe that does not move.
@@ -601,8 +602,10 @@ expect_code 200 "SCN-002 dismiss 對照" -X POST "$G/v1/repos/guard51/summaries/
 moved "SCN-002 dismiss 對照" "$BEFORE" "$(gdb "$STATUS51")"
 echo "  summary dismiss：摘要狀態維持 $BEFORE（對照組變成 $(gdb "$STATUS51")）"
 
-echo "[http] issue-51 SCN-004 綁在 loopback 時，Host 不是本機名稱的請求被拒"
-for ROW in "evil.example:$GP|403" "127.0.0.1.nip.io:$GP|403" "localhost:$GP|200" "127.0.0.1:$GP|200" "[::1]:$GP|200" "memoria:$GP|403"; do
+echo "[http] issue-51 SCN-004 綁在 loopback 時，Host 的名稱不是本機名稱也不是綁定位址的請求被拒，埠號不比對"
+for ROW in "evil.example:$GP|403" "evil.example:9000|403" "127.0.0.1.nip.io:$GP|403" "127.0.0.2:$GP|403" \
+    "localhost:$GP|200" "127.0.0.1:$GP|200" "[::1]:$GP|200" "localhost:9000|200" "memoria:$GP|403" \
+    "127.0.0.1.evil.example:9000|403" "localhost.evil.example:9000|403" "localhost:9000@evil.example|403" "localhost:1:2|403"; do
     H51="${ROW%%|*}"; WANT51="${ROW#*|}"
     expect_code "$WANT51" "SCN-004 Host $H51" -H "Host: $H51" "$G/v1/brief"
     [ "$WANT51" = 200 ] || expect_refusal 'Host' "SCN-004 Host $H51 錯誤訊息"
@@ -624,6 +627,22 @@ echo "[http] issue-51 SCN-007 沒有 body 的 POST 不需要 Content-Type"
 expect_code 200 SCN-007 -X POST "$G/v1/wiki/build"
 echo "  POST /v1/wiki/build（沒有 Origin、Content-Type 與 body）-> 200"
 bind_stop
+
+# TBD-10: on another loopback address the URL serve prints must be accepted, and the attacker's name
+# still refused. The URL is read from the startup line, not rebuilt here.
+for BIND51 in 127.0.0.2 ::ffff:127.0.0.1; do
+    echo "[http] issue-51 SCN-004 綁在 $BIND51 時，它印出的網址可用、攻擊者的名稱被拒"
+    BPORT=$((BPORT + 1)); P=$BPORT
+    bind_start guard04 "$P" env -u MEMORIA_HOST MEMORIA_HOME="$GUARD_HOME" "$ROOT_DIR/cli" serve --host "$BIND51" --port "$P"
+    URL51=$(grep -o 'listening on http://[^ ]*' "$TMP_DIR/guard04.out" | sed 's/^listening on //')
+    [ -n "$URL51" ] || { echo "  ✗ SCN-004 $BIND51: 啟動訊息沒有印出網址"; cat "$TMP_DIR/guard04.out"; exit 1; }
+    expect_code 200 "SCN-004 $BIND51 印出的網址 $URL51" -g "$URL51/v1/brief"
+    expect_code 200 "SCN-004 $BIND51 Host localhost:9000" -g -H 'Host: localhost:9000' "$URL51/v1/brief"
+    expect_code 403 "SCN-004 $BIND51 Host evil.example:$P" -g -H "Host: evil.example:$P" "$URL51/v1/brief"
+    expect_refusal 'Host' "SCN-004 $BIND51 Host evil.example 錯誤訊息"
+    bind_stop
+    echo "  $URL51/v1/brief -> 200；Host localhost:9000 -> 200；Host evil.example:$P -> 403"
+done
 
 echo "[http] issue-51 SCN-008 綁到非 loopback 位址時不檢查 Host，Origin 檢查照舊"
 BPORT=$((BPORT + 1)); P=$BPORT

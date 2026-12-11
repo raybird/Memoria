@@ -611,10 +611,13 @@ file it can open. Plain `serve` therefore refuses, before routing (issue-51; sta
 
 - any request with an `Origin` header (`403`): browsers add it to every cross-origin request that can
   write, including no-cors `fetch` and form posts, while the SDK, `memoria adapter` and curl never send it;
-- while bound to a loopback address, a `Host` other than `localhost`, `127.0.0.1` or `[::1]` with the
-  server's port (`403`). A DNS-rebinding page has the browser treat the attacker's domain as this server,
-  and its same-origin `GET`s (`/v1/brief`, `/v1/repos/{ref}/summaries/pending?with_diff=true`) carry no
-  `Origin`, only that domain in `Host`;
+- while bound to a loopback address, a `Host` whose name is not `localhost`, `127.0.0.1`, `[::1]` or the
+  address the server is bound to, as its startup line prints it (`403`). A DNS-rebinding page has the
+  browser treat the attacker's domain as this server, and its same-origin `GET`s (`/v1/brief`,
+  `/v1/repos/{ref}/summaries/pending?with_diff=true`) carry no `Origin`, only that domain in `Host`. Only
+  the name is compared, not the port, so an SSH tunnel or `kubectl port-forward` from another local port
+  (`ssh -L 9000:localhost:3917`, which sends `Host: localhost:9000`) works unchanged, and so does the
+  printed URL of a bind such as `--host 127.0.0.2`;
 - a `POST` body without `Content-Type: application/json` (`415`), so any cross-origin write would need a
   CORS preflight, which the server never answers.
 
@@ -625,9 +628,9 @@ Remaining risk, which these checks do not cover:
   address can then read memory with `GET`; its writes are still refused, because they carry `Origin`.
   Expose the API only on a network where nobody browses, such as a container network, or behind a
   reverse proxy that enforces access control.
-- A reverse proxy in front of a loopback-bound server must send `Host` as `127.0.0.1:<port>` or
-  `localhost:<port>` of the Memoria server and must not forward the browser's `Origin`; otherwise its
-  requests get `403`.
+- A reverse proxy in front of a loopback-bound server must send a `Host` named `localhost`, `127.0.0.1`,
+  `[::1]` or the bound address (any port) and must not forward the browser's `Origin`; otherwise its
+  requests get `403`. Plain port forwarding needs nothing, since its `Host` keeps the local name.
 - There is still no authentication: any local program that is not a browser can read and write memory.
 - The browser behaviour was measured with Chrome 159 only (issue-51 step 1 and the step-3 rerun);
   Firefox and Safari were not measured. The checks rely on browsers sending `Origin` on cross-origin
