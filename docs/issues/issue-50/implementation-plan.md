@@ -1,0 +1,115 @@
+# Issue 50 實作計畫：`memoria serve` 預設只監聽 127.0.0.1，新增 `--host` 與 `MEMORIA_HOST`
+
+## 前置分析與設計方案
+
+### 1. 現況摘要（2026-12-11 實查）
+
+細節見 [README.md](./README.md#調查結果)。與設計直接相關的三點：
+
+- 伺服器只有一個建立點 `startServer(port?, memoriaHomeOverride?, options: { ui?: boolean })`（`src/server.ts`），由 `serve`、`setup --serve` 與 `scripts/ui-http-driver.mts` 呼叫。port 的決定方式是「參數，否則 `MEMORIA_PORT`，否則 3917」，在 `startServer` 內完成，所以 `setup --serve` 不必自己讀環境變數。
+- 一般模式 `listen(port)` 不帶 host；UI 模式 `listen(port, '127.0.0.1')`，而且 `src/ui/router.ts` 要求 `req.socket.localAddress === '127.0.0.1'` 與 `Host === 127.0.0.1:<port>`，UI 換位址會整個回 403。
+- `startServer` 拋出的錯誤經 `src/cli.ts` 印成 `❌ 執行失敗: <message>`、以 1 結束。
+
+### 2. 設計方案（依 TBD-1～TBD-4、TBD-6 的建議；定案前不實作）
+
+- **位址解析**：新增一個純函式，輸入 `--host` 的值、`MEMORIA_HOST` 的值與是否為 UI 模式，回傳 `{ host, source }`（`source` 為 `flag`／`env`／`default`），不合法時拋出指名值與來源的錯誤：
+  - 一般模式：旗標 → 非空的 `MEMORIA_HOST` → `127.0.0.1`（TBD-1）。
+  - 值必須是 IP 字面值（`node:net` 的 `isIP` 不為 0），否則拒絕（TBD-4）。
+  - UI 模式：給了旗標就拒絕；忽略 `MEMORIA_HOST`，固定 `127.0.0.1`（TBD-2）。
+  - 另一個純函式判斷是否為 loopback：`127.0.0.0/8` 與 `::1`（TBD-3 的警告條件）。
+  - 放在 `src/server.ts` 或其旁的小模組，由 execute-task 依 GitNexus impact 結果決定；不進 `src/core/`。
+- **`startServer`**：`options` 加 `host?: string`（來自旗標）。位址在 `startServer` 內解析，讓 `setup --serve` 自動吃 `MEMORIA_HOST`，與 port 的做法一致。`listen(port, host)`；`EADDRNOTAVAIL` 改寫成指名位址的訊息（與既有 `EADDRINUSE` 同一處）。回傳值加 `host`。
+- **`serve` 命令**：加 `--host <addr>`；啟動訊息改印實際位址（IPv6 位址以方括號包住）；非 loopback 時在 stderr 印警告，`--json` 模式也印在 stderr；`--json` 的 serve 行加 `host`（TBD-3）。
+- **`setup --serve`**：stepLog 的 serve 步驟帶 `host`，人類可讀輸出改用實際位址，不再寫死 `127.0.0.1`。不加 `setup --host`（TBD-6）。
+- **不改**：`src/cli/service-manager.ts`（unit 與 LaunchAgent 不帶 host，吃新預設，TBD-6）、`src/ui/router.ts`、`src/sdk.ts` 與 adapter 的預設 base URL（TBD-5 依步驟 1 結果）、`Dockerfile`。
+
+### 3. 使用方式對照
+
+| 情境 | 變更前 | 變更後 |
+|------|--------|--------|
+| 本機 agent、hooks、SDK | `memoria serve`（實際監聽所有介面） | 指令不變，只監聽 `127.0.0.1` |
+| 容器 sidecar（`downstream-http-sidecar`） | `memoria serve --port 3917` | `MEMORIA_HOST=0.0.0.0 memoria serve --port 3917`，或 `memoria serve --host 0.0.0.0 --port 3917` |
+| 背景服務 | `memoria service install` | 不變，服務只監聽 `127.0.0.1` |
+| 本機記憶工作台 | `memoria serve --ui` | 不變；`--ui --host …` 會被拒絕 |
+
+## 風險與首要驗證
+
+引用 [README.md](./README.md#風險與首要驗證)：風險 High，最大風險是 `localhost` 先解析到 `::1` 時，以 `http://localhost` 連線的既有呼叫端連不上；首要驗證是步驟 1 的相容性探測，排在所有實作之前。
+
+## 實作步驟
+
+> SCN-001～SCN-010 都是 `待核准`（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後的步驟都要等對應的 Scenario 核准、相關 TBD 定案才可執行。步驟 1 只做探測、不寫產品程式，結果用來定案 TBD-5，可以在核准前執行，是否先跑由使用者決定。
+
+1. 📝 **步驟 1：`localhost` 相容性探測（首要驗證）**（支援 SCN-003；定案 TBD-5）
+   - 相依：無。
+   - 產出：探測腳本放 `docs/issues/issue-50/probe/`；本步驟的證據段。
+   - 內容：
+     - 以 `bwrap` 綁入自訂 `/etc/hosts` 建兩種隔離環境：(a) `::1 localhost` 排在 `127.0.0.1 localhost` 前面；(b) 只有 `::1 localhost`。
+     - 在隔離環境內起只監聽 `127.0.0.1` 的 HTTP 伺服器，分別用 curl、Node `fetch`（SDK 的傳輸方式）、`memoria adapter`（以 `MEMORIA_SERVER_URL=http://localhost:{port}` 指向它）連 `http://localhost:{port}`。Node 至少跑 `engines` 下限 22.16.0 與目前的 22.20.0。
+     - 對照組：同樣的環境改成監聽 `::`（改動前的行為），三者都應連上。
+   - 完成判準：
+     - 判準本身的對照：每個環境先記下 `getent ahosts localhost` 與 `node -e "require('dns').lookup('localhost',{all:true},…)"` 的輸出，確認 (a) 是 `::1` 在前、(b) 只有 `::1`。順序不符時探測結果不算數。
+     - 失敗差異：以 `node --no-network-family-autoselection` 在 (a) 執行同一個 `fetch`，記下它是否失敗；它失敗就證明探測抓得到「只試 `::1`」的失敗。
+     - 結果表：環境 × 呼叫端 × Node 版本的成功／失敗與錯誤碼。
+     - 依結果更新 TBD-5：(a) 全部成功就改為 `不影響本次交付`；有任一失敗就停下，把選項與證據交給使用者決定，範圍改變的部分重新核准。
+     - 限制照實記下：macOS 無法在本機與 CI 實測。
+2. 📝 **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
+   - 相依：SCN-005、SCN-008、SCN-009 核准。
+   - 產出：解析與 loopback 判斷函式；`tests/` 下的 `node:test` 單元測試。
+   - 完成判準：
+     - 先跑 `gitnexus_impact` 於 `startServer`，回報影響範圍。
+     - 紅燈：單元測試在函式不存在或未實作時因目標行為失敗（不是 import 錯誤），再最小實作到綠燈。
+     - 測試涵蓋 SCN-005 的五列、SCN-008 的 `not-an-ip` 與 `999.1.1.1`（訊息含值與來源）、主機名稱 `localhost` 被拒、UI 模式帶旗標被拒且忽略 `MEMORIA_HOST`、loopback 判斷（`127.0.0.1`、`127.5.5.5`、`::1` 是；`0.0.0.0`、`::`、`192.0.2.1` 不是）。期望值是寫死的字面值，不以同一套邏輯重算。
+     - `pnpm run check`、`pnpm run test:unit` 通過。
+3. 📝 **步驟 3：`startServer`、`serve`、`setup --serve` 接線與端到端測試**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007、SCN-008 的不存在位址、SCN-009）
+   - 相依：步驟 2；這些 Scenario 核准；TBD-3、TBD-6 定案。
+   - 產出：`src/server.ts`、`src/cli/commands/serve.ts`、`src/cli/commands/setup.ts`；`scripts/test-http-api.sh` 新增綁定位址段落；`scripts/service-manager-driver.mts` 補一條「啟動指令不含 `--host`」的斷言（SCN-002，characterization，預期一開始就綠）。
+   - 完成判準：
+     - 外迴圈紅燈：新段落先在改動前的程式上跑，SCN-001 因 `LAN_IP` 連得上而失敗、`--host` 因旗標不存在而失敗（記下實際訊息）。
+     - `LAN_IP` 以 `os.networkInterfaces()` 取第一個非內部 IPv4；找不到時段落以非 0 結束並說明，不靜默略過。監聽位址以 `ss -ltnH` 檢查（E2E 只跑在 Ubuntu）。
+     - SCN-007 斷言 stdout 每行可被 `JSON.parse`、警告只在 stderr；SCN-008 斷言結束碼 1、訊息含值與來源，且該 port 沒有被監聽。
+     - SCN-009 的 UI 部分沿用 `scripts/test-ui-http.sh`，另加 `--ui --host 0.0.0.0` 被拒與 `MEMORIA_HOST=0.0.0.0` 下 UI 仍只聽 `127.0.0.1`。
+     - mutation：把預設值改回不帶 host，SCN-001 段落必須失敗。
+     - `scripts/ui-http-driver.mts` 的一般模式路由檢查照樣通過。
+4. 📝 **步驟 4：既有回歸**（SCN-003 的第二個 Then）
+   - 相依：步驟 3。
+   - 產出：本步驟的證據段。
+   - 完成判準：
+     - 依根目錄 `AGENTS.md`「CI Parity Checklist」跑 static 與五個 E2E 組，以及 npm-install job 的三支 Linux 腳本；`release:package` 後跑 `test-no-clone-install`。依 project.md 地雷 M-4，以 `env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME` 執行。
+     - 以 `localhost` 連線的腳本一支都不改連線位址。
+     - 在步驟 1 的 (a) 環境內重跑 `test-http-api` 與 `test-claude-code-adapter`，兩支都通過。
+     - 推上分支跑 CI 不在本輪範圍（本輪不推送）；這項證據留到推送時補，並在 README 揭露。
+5. 📝 **步驟 5：常青文件與 CHANGELOG**（SCN-010）
+   - 相依：步驟 3；TBD-7 定案影響 CHANGELOG 的寫法。
+   - 產出：README `## 涉及檔案` 的「文件」小節列出的檔案。
+   - 完成判準：
+     - `grep -n "localhost (default)" docs/OPERATIONS.md` 沒有結果；`grep -n "MEMORIA_HOST"` 在 SCN-010 列出的每個檔案都有結果；人工閱讀改寫的段落。
+     - 中英文版本內容一致。
+     - `pnpm run release:docs-check` 通過。
+
+## 測試策略
+
+| 驗收編號 | 測試層級與策略 |
+| --- | --- |
+| SCN-001 | `scripts/test-http-api.sh` 綁定位址段落：`ss` 監聽位址、`127.0.0.1` 回 200、`LAN_IP` 連線被拒、啟動訊息 |
+| SCN-002 | 同一段落以 `setup --serve --json` 啟動；`scripts/service-manager-driver.mts` 斷言啟動指令不含 `--host` |
+| SCN-003 | 步驟 1 的隔離環境探測（curl、Node `fetch`、`memoria adapter`）；步驟 4 的全套回歸與隔離環境內重跑兩支腳本 |
+| SCN-004 | `test-http-api.sh`：`--host 0.0.0.0` 後 `LAN_IP` 與 `127.0.0.1` 都回 200 |
+| SCN-005 | 單元測試覆蓋五列；`test-http-api.sh` 端到端驗「旗標蓋過環境變數」與「環境變數生效」兩列 |
+| SCN-006 | `test-http-api.sh`：`MEMORIA_HOST=0.0.0.0` 下 `setup --serve --json`，`LAN_IP` 回 200 |
+| SCN-007 | `test-http-api.sh`：三種位址的人類可讀輸出、`--json` 的 `host`、stderr 警告有無；`setup --serve` 的輸出 |
+| SCN-008 | 單元測試覆蓋格式錯誤；`test-http-api.sh` 端到端驗三列的結束碼、訊息與沒有監聽 |
+| SCN-009 | 單元測試覆蓋旗標拒絕與忽略環境變數；`scripts/test-ui-http.sh` 補端到端，既有 Host／Origin 斷言照跑 |
+| SCN-010 | 靜態檢查：步驟 5 的 grep、`release:docs-check` 與人工閱讀（不改變可觀察行為，記等價證據） |
+
+新斷言放在 `test-http-api.sh`：它屬 http-mcp 組，已經負責以 `serve` 啟動伺服器的 HTTP 行為，不必新增腳本、改 CI 與 `AGENTS.md` 測試清單。純函式放 `tests/**/*.test.ts`，由 `test:unit` 自動發現。
+
+## 檢查清單
+
+- [ ] SCN-001～SCN-010 已核准，TBD-1～TBD-6、TBD-8 已定案
+- [ ] 步驟 1 的判準對照（`::1` 在前）與失敗對照組都有記錄
+- [ ] 改 `startServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
+- [ ] 每個會改變行為的步驟都有紅綠重構證據
+- [ ] 以 `localhost` 連線的既有腳本沒有改連線位址
+- [ ] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
+- [ ] 本輪不推送、不合併、不發版
