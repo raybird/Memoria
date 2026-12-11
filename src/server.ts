@@ -288,13 +288,30 @@ export type RequestRejection = { status: 403 | 415; error: string }
 
 const LOCAL_HOST_NAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+// The bound address is accepted as Node spells it, which is what serve prints, and as the URL standard
+// spells it, which is the Host that fetch (the SDK, the adapters) and browsers send for the printed URL:
+// http://[::ffff:127.0.0.1]:P goes out as [::ffff:7f00:1]:P (review-365e8d3). Both are the same IP
+// literal, which no attacker page can make a browser send. Only the bound address gets this second
+// spelling; the Host name itself is never normalized, so 127.1 or [0:0:0:0:0:0:0:1] stay refused.
+function acceptedHostNames(boundHost: string | undefined): string[] {
+    const names = new Set(LOCAL_HOST_NAMES)
+    if (boundHost !== undefined) {
+        names.add(boundHost.toLowerCase())
+        try {
+            names.add(new URL(`http://${boundHost}`).hostname)
+        } catch {
+            // not a valid URL host: Node's spelling alone
+        }
+    }
+    return [...names]
+}
+
 // Host is `name` or `name:digits`, the name an IPv6 literal in brackets or anything without a colon.
 // The port is not compared; the name is compared as text, case-insensitively.
 function isLocalHostHeader(host: string, boundHost: string | undefined): boolean {
     const match = /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(host)
     if (!match) return false
-    const name = match[1].toLowerCase()
-    return LOCAL_HOST_NAMES.has(name) || (boundHost !== undefined && name === boundHost.toLowerCase())
+    return acceptedHostNames(boundHost).includes(match[1].toLowerCase())
 }
 
 function isJsonContentType(contentType: string | undefined): boolean {
@@ -306,8 +323,7 @@ export function checkRequest(facts: RequestFacts): RequestRejection | null {
         return { status: 403, error: `Forbidden: cross-origin request rejected; requests with an Origin header (${JSON.stringify(facts.origin)}) are not accepted, send the request without Origin from a non-browser client` }
     }
     if (facts.checkHost && facts.host !== undefined && !isLocalHostHeader(facts.host, facts.boundHost)) {
-        const names = ['localhost', '127.0.0.1', '[::1]', ...(facts.boundHost !== undefined && !LOCAL_HOST_NAMES.has(facts.boundHost) ? [facts.boundHost] : [])]
-        return { status: 403, error: `Forbidden: Host header ${JSON.stringify(facts.host)} does not name this server; while bound to loopback only the host names ${names.join(', ')} are accepted (any port)` }
+        return { status: 403, error: `Forbidden: Host header ${JSON.stringify(facts.host)} does not name this server; while bound to loopback only the host names ${acceptedHostNames(facts.boundHost).join(', ')} are accepted (any port)` }
     }
     if (facts.method === 'POST' && facts.hasBody && !isJsonContentType(facts.contentType)) {
         return { status: 415, error: `Unsupported Media Type: a POST body must be sent with Content-Type: application/json (got ${facts.contentType === undefined ? 'none' : JSON.stringify(facts.contentType)})` }

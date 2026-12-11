@@ -231,7 +231,8 @@
        - Host 只比對名稱：Host 須符合「名稱」或「名稱:數字」，名稱是方括號內的 IPv6 字面值或不含冒號的字串；埠號不比對。名稱不分大小寫，等於 `localhost`、`127.0.0.1`、`[::1]` 或綁定位址時放行。
        - `bindFacts(server.address())`（TBD-12 抽出的純函式）：位址未知（還沒監聽或是 pipe）時檢查 Host、沒有綁定位址；非 loopback 時不檢查；loopback 時檢查，綁定位址是 Node 回報的 `address`，IPv6 加方括號。`requestFacts` 改用它，`RequestFacts` 的 `port` 欄位換成 `boundHost`。
        - 錯誤訊息改成 `Forbidden: Host header "…" does not name this server; while bound to loopback only the host names localhost, 127.0.0.1, [::1]（綁在其他位址時再加上它） are accepted (any port)`，開頭 `Forbidden: Host header` 與文件相同。
-     - IPv6 綁定位址的比對規則：以文字比對 Node 回報的形式，不做正規化。Node 會把綁定位址轉成固定的寫法（實測 `--host 0:0:0:0:0:0:0:1` 回報 `::1`、`::FFFF:7f00:1` 回報 `::ffff:127.0.0.1`、`127.000.0.1` 回報 `127.0.0.1`），`serve` 印出的網址（`serveUrl`）用的就是這個形式，所以印出的網址一定能用；單元測試以 `serveUrl` 的輸出逐一驗 `127.0.0.1`、`127.0.0.2`、`127.255.255.254`、`::1`、`::ffff:127.0.0.1`。大小寫不分（`[::FFFF:127.0.0.1]` 放行）。同一個位址的其他寫法被拒：`[::ffff:7f00:1]`、`[0:0:0:0:0:0:0:1]`、`127.1`。限制：瀏覽器依 URL 標準會把 `http://[::ffff:127.0.0.1]:P` 改寫成 `[::ffff:7f00:1]`（`new URL` 實測），所以綁在 IPv4 對應位址時，用瀏覽器開印出的網址會回 403；一般模式本來就不服務瀏覽器，curl、SDK 照印出的網址送不受影響。
+     - IPv6 綁定位址的比對規則（本步驟當時）：以文字比對 Node 回報的形式，不做正規化。Node 會把綁定位址轉成固定的寫法（實測 `--host 0:0:0:0:0:0:0:1` 回報 `::1`、`::FFFF:7f00:1` 回報 `::ffff:127.0.0.1`、`127.000.0.1` 回報 `127.0.0.1`），`serve` 印出的網址（`serveUrl`）用的就是這個形式；單元測試以 `serveUrl` 的輸出字串逐一驗 `127.0.0.1`、`127.0.0.2`、`127.255.255.254`、`::1`、`::ffff:127.0.0.1`。大小寫不分（`[::FFFF:127.0.0.1]` 放行）。同一個位址的其他寫法被拒：`[::ffff:7f00:1]`、`[0:0:0:0:0:0:0:1]`、`127.1`。
+     - NOTE（2026-12-12，review-365e8d3 的 MUST FIX）：原本這裡寫「瀏覽器會把 `http://[::ffff:127.0.0.1]:P` 改寫成 `[::ffff:7f00:1]`，所以用瀏覽器開會 403；curl、SDK 照印出的網址送不受影響」，後半句不實。SDK 與 adapter 用 Node `fetch`，送出的 Host 同樣是 URL 改寫後的 `[::ffff:7f00:1]`，所以綁在 `::ffff:127.0.0.1` 時 SDK 回 403、adapter 的 additionalContext 是空的；只有 `curl -g` 照原字面送才會過。上面的單元測試與 E2E 都用原字面的 Host，所以沒有抓到。修正與證據見步驟 7。
      - 單元紅燈：先放一個保留舊規則的 `bindFacts` 空殼（不給綁定位址、Host 照舊比對 port），`node --import tsx --test tests/request-guard.test.ts` exit 1，27 項中 5 項失敗，都是 `AssertionError`：換了埠號的本機名稱、沒帶埠號的本機名稱、綁定位址本身、`bindFacts` 的綁定位址、印出的網址。
      - 單元綠燈：實作後同一個命令 exit 0，27 項全過。
      - 外迴圈紅燈：`src/server.ts` 暫時換回步驟 3 的版本並 build，`bash scripts/test-http-api.sh` exit 1，停在「✗ SCN-004 Host localhost:9000: 應回 200，實際 403」，錯誤訊息是舊的「…with port P is accepted」。
@@ -256,6 +257,31 @@
      - 靜態檢查：`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run test:unit`（73 項全過，原 65 項加本步驟 8 項）、`pnpm run release:docs-check`、`bash -n` 兩支改過或新增的腳本，都 exit 0。
      - 文件：`docs/API.md` 與 `.zh-TW.md` 的 Host 列與非瀏覽器呼叫端的條件、`AGENTS.md`（含 TBD-11 的空行）、`docs/OPERATIONS.md` 的 Host 說明與反向代理那一點（補上埠轉發可用、接受綁定位址）、`CHANGELOG.md` `[Unreleased]` 的兩筆 issue-51 條目，都改成新規則。TBD-13 決定不修，文件不加說明。
 
+7. ✅ **步驟 7：綁定位址也接受 URL 改寫後的寫法**（review-365e8d3 的 MUST FIX；TBD-14；SCN-004 的 `::ffff:127.0.0.1` 情況）
+   - 相依：步驟 6。不改核准的規則與 Gherkin：TBD-10 定案「伺服器印出的網址一定能用」，這一步讓它對 SDK 與 adapter 也成立。
+   - 完成判準：
+     - 測試用呼叫端實際送出的 Host：單元測試驗 `new URL(serveUrl(...)).host`；E2E 與探測腳本以 Node `fetch`、SDK `MemoriaClient` 與 adapter 連 `serve` 綁在 `::ffff:127.0.0.1` 時印出的網址。adapter 是 fail-open，判準是 additionalContext 帶出先寫入的記憶。
+     - 先紅後綠，紅燈就是步驟 6 的行為。
+     - reviewer 驗過會被擋的寫法修完仍被擋；只放寬綁定位址本身的第二種寫法。
+   - **證據（2026-12-12）**：
+     - 比對規則：綁定位址接受兩種寫法，Node 回報的（`serve` 印出的）與 `new URL('http://' + 綁定位址).hostname`（URL 標準改寫後的，`fetch`、SDK、adapter 與瀏覽器送的）。兩種都是同一個 IP 字面值，攻擊者的網頁沒辦法讓瀏覽器送出它。只有綁定位址多這一種寫法，Host 的名稱本身不做任何正規化，所以 `127.1`、`0x7f000001` 這類寫法照舊被擋。`127.0.0.x` 與 `::1` 兩種寫法相同，實際只多出 IPv4 對應位址的 `[::ffff:7f00:1]` 這一種。錯誤訊息列出的可用名稱也改由同一個函式產生（綁在 `::ffff:127.0.0.1` 時列出 `[::ffff:127.0.0.1], [::ffff:7f00:1]`）。
+     - 取捨：沒有採用「把 Host 的名稱解析成 IP 再與綁定位址比對」。那會接受同一個位址的所有寫法（`127.1`、`0x7f000001`、`2130706433`、展開的 IPv6），規則變寬、要測的寫法變多，而這些寫法沒有已知呼叫端會送；最小修法只補上呼叫端實際會送的那一種。
+     - 單元紅燈（`src/server.ts` 是 `365e8d3` 的版本）：`node --import tsx --test tests/request-guard.test.ts` exit 1，27 項中 2 項失敗，都是 `AssertionError`：綁定位址本身（`[::ffff:7f00:1]` 被拒），與「每個用戶端照印出的網址送的 Host」（`[::ffff:7f00:1]:3917 for http://[::ffff:127.0.0.1]:3917`，錯誤 `Forbidden: Host header "[::ffff:7f00:1]:3917" does not name this server…`）。同時加上的被擋寫法清單在紅燈時已通過，是回歸防護。
+     - 單元綠燈：實作後 27 項全過；`pnpm run test:unit` 73 項全過。
+     - E2E 紅燈（`365e8d3` 的 build）：`bash scripts/test-http-api.sh` exit 1。`127.0.0.2` 區塊通過（`fetch` 的 Host 是 `127.0.0.2:P`、adapter 帶出記憶，證明判準可以變綠）；`::ffff:127.0.0.1` 區塊停在「✗ SCN-004 ::ffff:127.0.0.1 fetch http://[::ffff:127.0.0.1]:P/v1/brief: 應回 200，實際「[::ffff:7f00:1]:P 403 …」」。
+     - E2E 綠燈：exit 0。綁 `::ffff:127.0.0.1` 時 curl 回 200；`fetch` 送 Host `[::ffff:7f00:1]:P` 回 200；`adapter claude-code --server` 印出的網址帶出記憶；`localhost:9000` 回 200；`evil.example:P` 回 403。
+     - SDK 與 adapter 紅燈（`365e8d3` 的 build，綁 `::ffff:127.0.0.1`，以 curl -g 先寫入範例 session）：SDK `MemoriaClient` 在 Node 22.16.0 與 22.20.0 的 remember、recall、health 都是 `not ok: Forbidden: Host header "[::ffff:7f00:1]:P" …`，exit 1；`adapter claude-code` 與 `codex` 都 exit 0，輸出 `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":""}}`，判準（additionalContext 要含 `TS-first`）丟出錯誤。
+     - SDK 與 adapter 綠燈：`probe/check-callers.sh` 新增的第二段 exit 0：伺服器印出 `http://[::ffff:127.0.0.1]:P`；`curl -g` 寫入 ok；`fetch` GET `/v1/health`（Host `[::ffff:7f00:1]:P`）回 200；SDK 在 22.16.0 與 22.20.0 都 `all ok`；`claude-code` 與 `codex` 的 additionalContext 都帶出記憶（220 字）。`check-callers.sh` 原本的 adapter 判準是對整個 JSON 找 `TS`，改成只看 additionalContext 是否含 `TS-first`，空字串一定失敗。
+     - 被擋寫法的回歸（`probe/check-host-spellings.sh`，以原始 socket 送 Host，curl 與 `fetch` 會改寫 Host，這裡不會）：exit 0，四個伺服器 44 列全部符合。
+       - 綁 127.0.0.1：`localhost:P`、`127.0.0.1:P`、`[::1]:P`、`localhost:9000` 回 200；`127.1`、`0x7f000001`、`2130706433`、`127.0.0.1.`、`127.0.0.2`、`[::ffff:127.0.0.1]`、`[::ffff:7f00:1]`、`evil.example`、`localhost.evil.example` 回 403。
+       - 綁 127.0.0.2：`127.0.0.2:P`、`127.0.0.2`、`localhost:P` 回 200；`127.000.000.002`、`127.2`、`0x7f000002`、`2130706434`、`127.0.0.2.`、`127.0.0.3`、`[::ffff:127.0.0.2]`、`[::ffff:7f00:2]`、`evil.example` 回 403。
+       - 綁 ::ffff:127.0.0.1：`[::ffff:127.0.0.1]:P`、`[::ffff:7f00:1]:P`、`[::FFFF:7F00:1]:P`、`localhost:9000` 回 200；`[::ffff:127.0.0.2]`、`[::ffff:7f00:2]`、`[0:0:0:0:0:ffff:7f00:1]`、`[::ffff:127.1]`、`127.0.0.2`、`127.1`、`evil.example` 回 403。
+       - 綁 ::1：`[::1]:P`、`[::1]` 回 200；`[0:0:0:0:0:0:0:1]`、`[::0001]`、`[0::1]`、`[::1%lo]`、沒有方括號的 `::1:P`、`evil.example` 回 403。
+     - 瀏覽器限制：步驟 6 揭露的「綁在 IPv4 對應位址時，用瀏覽器開印出的網址會回 403」已不成立。瀏覽器送的就是 URL 改寫後的 `[::ffff:7f00:1]:P`，上面的原始 socket 實測回 200；沒有另外用 headless Chrome 開（review-365e8d3 記錄 Chrome 對這個網址的 `--dump-dom` 沒有輸出）。
+     - 其他重跑（新的 build）：`probe/run-port-forward-check.sh` exit 0；`probe/run-browser-check.sh` exit 0，六個請求都 403、stats 與 knowledge 不變、沒有殘留 Chrome；`pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`pnpm run release:docs-check`、`bash -n` 改過或新增的腳本都 exit 0。
+     - 修改的既有斷言：`tests/request-guard.test.ts`「compares the bound address as text: other spellings of the same address are refused」中，綁 `[::ffff:127.0.0.1]` 時 `[::ffff:7f00:1]` 由 403 改為放行，測試改名並擴充被擋寫法；「accepts the URL serve prints」改為同時驗原字面與 `new URL(...).host`。`scripts/test-http-api.sh` 綁定位址區塊只新增 `fetch` 與 adapter 的檢查，既有斷言沒變。issue-50 與更早的測試沒有改。
+     - 文件更正：`docs/API.md` 與 `.zh-TW.md` 的 Host 列改成綁定位址接受兩種寫法、其他寫法被拒；`:69`「SDK、adapter 照 `serve` 印出的網址連線不必改」修正後成立（上面 SDK 與 adapter 的綠燈），沒有改。OPERATIONS、AGENTS.md、CHANGELOG 只寫「綁定位址」，修正後仍成立，沒有改。
+
 ## 測試策略
 
 | 驗收編號 | 測試層級與策略 |
@@ -263,7 +289,7 @@
 | SCN-001 | `scripts/test-http-api.sh` cross-origin guard 段落：重現協調者的實測請求，斷言 403 與 telemetry 筆數不變 |
 | SCN-002 | 同一段落逐列送出、前後比對狀態；判斷規則另由單元測試覆蓋 |
 | SCN-003 | 手動證據：headless Chrome 跑攻擊頁（步驟 1 的探測、步驟 3 以 `probe/run-browser-check.sh` 對改動前後的真伺服器各跑一次）；CI 沒有瀏覽器 job |
-| SCN-004 | 單元測試覆蓋各種 Host、埠號語法、綁定位址與 `bindFacts`；`test-http-api.sh` 以 `-H 'Host: ...'` 端到端驗 403 與 200，另以 `--host 127.0.0.2`、`::ffff:127.0.0.1` 啟動驗印出的網址；埠轉發以 `probe/run-port-forward-check.sh` 手動驗 |
+| SCN-004 | 單元測試覆蓋各種 Host、埠號語法、綁定位址與 `bindFacts`；`test-http-api.sh` 以 `-H 'Host: ...'` 端到端驗 403 與 200，另以 `--host 127.0.0.2`、`::ffff:127.0.0.1` 啟動，以 curl、Node `fetch` 與 adapter 連印出的網址；SDK 在兩個 Node 版本由 `probe/check-callers.sh` 手動驗；埠轉發以 `probe/run-port-forward-check.sh`、各種 Host 寫法以 `probe/check-host-spellings.sh` 手動驗 |
 | SCN-005 | 步驟 1 的標頭擷取；步驟 4 的 CI Parity 全套回歸 |
 | SCN-006 | 單元測試覆蓋四種 Content-Type；`test-http-api.sh` 端到端驗四種 Content-Type 的 200 與 415 |
 | SCN-007 | `test-http-api.sh` 既有的 `POST /v1/wiki/build`（沒有 Content-Type）照樣通過，issue-51 段落另有一次明確斷言 |
@@ -283,3 +309,4 @@
 - [x] 文件與 commit 訊息只用代稱 `downstream-http-sidecar`
 - [x] 本輪不推送、不合併、不發版
 - [x] review-3a34aa6 決定要修的 TBD-9～TBD-12 已修，SCN-004、SCN-009 已重新核准（步驟 6）
+- [x] review-365e8d3 的 MUST FIX（TBD-14）已修，測試改用呼叫端實際送出的 Host（步驟 7）

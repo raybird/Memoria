@@ -82,7 +82,7 @@ tests/
 └── request-guard.test.ts  # 新增：Origin、Host、Content-Type 判斷的單元測試
 scripts/
 └── test-http-api.sh       # 已改：新增 issue-51 cross-origin guard 段落
-docs/issues/issue-51/probe/ # 探測與手動證據腳本（步驟 1 的標頭擷取、SCN-003 的 Chrome、SCN-005 的呼叫端、TBD-9 的埠轉發）
+docs/issues/issue-51/probe/ # 探測與手動證據腳本（步驟 1 的標頭擷取、SCN-003 的 Chrome、SCN-005 的呼叫端、TBD-9 的埠轉發、TBD-14 的 Host 寫法）
 ```
 
 ### 文件（依 `docs/agents/project.md`「HTTP 端點契約」列）
@@ -218,8 +218,8 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
   - 一個對照組證明擷取器記得到 `Origin`：以 curl 手動加上 `Origin` 標頭的請求，紀錄中要看得到它。
   - TBD-4 有答案，或使用者明確接受在沒有答案的情況下推進。
 - **CI 上的覆蓋**（2026-12-11）：
-  - CI 會跑：`tests/request-guard.test.ts`（static job 與 min-node-smoke 的 `test:unit`），以及 `scripts/test-http-api.sh` 的 issue-51 段落（http-mcp 組，Ubuntu）。這一段沿用 issue-50 段落的 `ss` 與綁定輔助函式，不需要瀏覽器；SCN-008 以 curl 帶 `Host: memoria:P` 打 127.0.0.1 模擬容器服務名稱，不需要特定網路介面。SCN-004 綁 `127.0.0.2` 與 `::ffff:127.0.0.1` 的區塊也在這一段，Linux 的 loopback 介面涵蓋整個 `127.0.0.0/8`。
-  - CI 不會跑：SCN-003 的瀏覽器情境與 DNS rebinding 的瀏覽器模擬，因為 CI 沒有 Chrome。這兩項靠本機手動證據：`probe/run-browser-check.sh`，改動前後各跑一次，結果記在實作計畫步驟 3。SCN-005 的 Node 22.16.0 SDK 呼叫同樣是本機手動證據（`probe/check-callers.sh`，步驟 4）；真的 TCP 轉發器經轉發埠連線也是（`probe/run-port-forward-check.sh`，步驟 6）；CI 的 min-node-smoke 只跑 `test:unit` 與 `test-smoke`。
+  - CI 會跑：`tests/request-guard.test.ts`（static job 與 min-node-smoke 的 `test:unit`），以及 `scripts/test-http-api.sh` 的 issue-51 段落（http-mcp 組，Ubuntu）。這一段沿用 issue-50 段落的 `ss` 與綁定輔助函式，不需要瀏覽器；SCN-008 以 curl 帶 `Host: memoria:P` 打 127.0.0.1 模擬容器服務名稱，不需要特定網路介面。SCN-004 綁 `127.0.0.2` 與 `::ffff:127.0.0.1` 的區塊也在這一段，Linux 的 loopback 介面涵蓋整個 `127.0.0.0/8`；這兩個區塊以 curl、Node `fetch` 與 adapter 連伺服器印出的網址（TBD-14）。
+  - CI 不會跑：SCN-003 的瀏覽器情境與 DNS rebinding 的瀏覽器模擬，因為 CI 沒有 Chrome。這兩項靠本機手動證據：`probe/run-browser-check.sh`，改動前後各跑一次，結果記在實作計畫步驟 3。SCN-005 的 Node 22.16.0 SDK 呼叫同樣是本機手動證據（`probe/check-callers.sh`，步驟 4）；真的 TCP 轉發器經轉發埠連線也是（`probe/run-port-forward-check.sh`，步驟 6）；SDK 在兩個 Node 版本連 `::ffff:127.0.0.1` 綁定印出的網址與以原始 socket 逐一送 Host 寫法也是（`probe/check-callers.sh`、`probe/check-host-spellings.sh`，步驟 7）；CI 的 min-node-smoke 只跑 `test:unit` 與 `test-smoke`。
 
 ## 待確認事項
 
@@ -238,6 +238,7 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 | TBD-11 | review-3a34aa6 的 NICE TO HAVE：`AGENTS.md` 新段落下方少一個空行，後面兩行渲染後會併進這一段 | 已解決（2026-12-11，顧問依使用者的委派決定，協調者向使用者說明會修，使用者回覆「好照建議」）：補上空行 | 文件 |
 | TBD-12 | review-3a34aa6 的 NICE TO HAVE（證據持久力）：`requestFacts` 從監聽 socket 推出要不要檢查 Host 與綁定位址，這段沒有單元測試，只靠 E2E | 已解決（2026-12-11，顧問依使用者的委派決定，協調者向使用者說明會修，使用者回覆「好照建議」）：把「讀綁定位址、決定要不要檢查 Host」抽成純函式並補單元測試 | SCN-004、SCN-008 |
 | TBD-13 | review-3a34aa6 的 NICE TO HAVE：長度為 0 的 chunked POST 沒帶 Content-Type 時回 415（`requestHasBody` 看到 `Transfer-Encoding` 就當成有 body） | 已解決（2026-12-11，顧問依使用者的委派決定，協調者向使用者說明，使用者回覆「好照建議」）：不修，沒有已知呼叫端這樣送；文件不另加說明 | SCN-007 |
+| TBD-14 | review-365e8d3 的 MUST FIX：綁在 `::ffff:127.0.0.1` 時，`serve` 印出 `http://[::ffff:127.0.0.1]:P`，但 Node `fetch`（SDK `MemoriaClient`、adapter）與瀏覽器依 URL 標準把 Host 寫成 `[::ffff:7f00:1]:P`，步驟 6 只接受 Node 的寫法，所以 SDK 回 403、adapter 靜默帶出空的 additionalContext，違反 TBD-10「印出的網址一定能用」；計畫證據「curl、SDK 照印出的網址送不受影響」不實 | 已解決（2026-12-12，顧問依使用者 2026-12-11 的委派決定修正，經協調者轉述）：綁定位址另外接受 URL 標準改寫後的寫法，Host 名稱本身不做正規化，reviewer 驗過會被擋的寫法照舊被擋；不改核准的規則，不修訂 Gherkin。沒有採用「把 Host 解析成 IP 再比對」，因為那會放寬到所有等價寫法。測試改用呼叫端實際送出的 Host（實作計畫步驟 7） | SCN-004 |
 
 ## Timeline
 
@@ -247,6 +248,7 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 | 2026-12-11 | 使用者回覆「51 核准」：SCN-001～SCN-009 核准，TBD-1～TBD-8 照建議解決；TBD-4 依協調者檢視 downstream-http-sidecar 原始碼的結果定案 |
 | 2026-12-11 | 獨立審查 review-3a34aa6 判 PASS，兩項需決策與三項 NICE TO HAVE 記為 TBD-9～TBD-13；使用者回覆「好照建議」，選擇修正 |
 | 2026-12-11 | 規格修訂並重新核准 SCN-004、SCN-009（TBD-9、TBD-10）：綁在 loopback 時 Host 只比對名稱、不比對埠號，另接受實際綁定的位址；舊基線 `2cde384` |
+| 2026-12-12 | 增量審查 review-365e8d3 判 RETURN TO execute-task，一項 MUST FIX 記為 TBD-14；顧問依使用者的委派決定修正，不改規則與 Gherkin |
 
 ---
 **建立日期**: 2026-12-11  

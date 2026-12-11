@@ -8,6 +8,8 @@ import { bindFacts, checkRequest, requestHasBody, serveUrl } from '../src/server
 // header values the step-1 probe recorded from real callers, not recomputed with the guard's rules.
 // The Host rule was revised after review-3a34aa6 (TBD-9, TBD-10): only the name is compared, never the
 // port, and the address the server is actually bound to is accepted besides localhost / 127.0.0.1 / [::1].
+// review-365e8d3: the bound address is accepted in Node's spelling and in the URL standard's, because a
+// client that builds its request from a URL (fetch, the SDK, the adapters) sends the latter.
 
 const PORT = 3917
 // The default bind (127.0.0.1), as bindFacts reports it.
@@ -103,16 +105,32 @@ describe('checkRequest: Host on a loopback bind (TBD-2 (a), TBD-9, TBD-10; SCN-0
         assert.equal(get('127.0.0.2:9000', '127.0.0.2'), null)
         assert.equal(get(`[::ffff:127.0.0.1]:${PORT}`, '[::ffff:127.0.0.1]'), null)
         assert.equal(get(`[::FFFF:127.0.0.1]:${PORT}`, '[::ffff:127.0.0.1]'), null)
+        assert.equal(get(`[::ffff:7f00:1]:${PORT}`, '[::ffff:127.0.0.1]'), null)
         assert.equal(get(`evil.example:${PORT}`, '127.0.0.2')?.status, 403)
         assert.equal(get(`127.0.0.3:${PORT}`, '127.0.0.2')?.status, 403)
     })
 
-    it('compares the bound address as text: other spellings of the same address are refused (TBD-10)', () => {
-        // Node reports the bound address in one canonical form and serve prints exactly that form;
-        // equivalent spellings (expanded, hex IPv4-mapped as a browser rewrites it) are not normalized.
-        assert.equal(get(`[::ffff:7f00:1]:${PORT}`, '[::ffff:127.0.0.1]')?.status, 403)
-        assert.equal(get(`[0:0:0:0:0:0:0:1]:${PORT}`, '[::1]')?.status, 403)
-        assert.equal(get(`127.1:${PORT}`, '127.0.0.1')?.status, 403)
+    // Changed by review-365e8d3: [::ffff:7f00:1] with [::ffff:127.0.0.1] bound was 403, now passes.
+    it('accepts the bound address only as Node spells it or as a URL spells it; other spellings are refused (TBD-10)', () => {
+        // The Host name itself is never normalized: only the two spellings of the bound address pass.
+        const refused: Array<[string, string]> = [
+            [`[0:0:0:0:0:0:0:1]:${PORT}`, '[::1]'],
+            [`[::0001]:${PORT}`, '[::1]'],
+            [`127.1:${PORT}`, '127.0.0.1'],
+            [`0x7f000001:${PORT}`, '127.0.0.1'],
+            [`2130706433:${PORT}`, '127.0.0.1'],
+            [`127.0.0.1.:${PORT}`, '127.0.0.1'],
+            [`127.000.000.002:${PORT}`, '127.0.0.2'],
+            [`127.2:${PORT}`, '127.0.0.2'],
+            [`127.0.0.2.:${PORT}`, '127.0.0.2'],
+            [`127.0.0.3:${PORT}`, '127.0.0.2'],
+            [`[::ffff:127.0.0.2]:${PORT}`, '127.0.0.2'],
+            [`[::ffff:127.0.0.2]:${PORT}`, '[::ffff:127.0.0.1]'],
+            [`[::ffff:7f00:2]:${PORT}`, '[::ffff:127.0.0.1]'],
+            [`[0:0:0:0:0:ffff:7f00:1]:${PORT}`, '[::ffff:127.0.0.1]'],
+            [`127.0.0.1:${PORT}x`, '[::ffff:127.0.0.1]']
+        ]
+        for (const [host, boundHost] of refused) assert.equal(get(host, boundHost)?.status, 403, `${host} bound ${boundHost}`)
     })
 
     it('does not check Host when the server is bound to a non-loopback address (SCN-008)', () => {
@@ -142,11 +160,16 @@ describe('bindFacts: what the Host check knows about the listening socket (TBD-1
         assert.deepEqual(bindFacts('/tmp/memoria.sock'), { checkHost: true })
     })
 
-    it('accepts the URL serve prints for every loopback bind (TBD-10)', () => {
+    // The Host a client sends for the printed URL: curl keeps it as typed, while fetch (the SDK, the
+    // adapters) and browsers send new URL(...).host. review-365e8d3 found the second one refused.
+    it('accepts the Host every client sends for the URL serve prints, on every loopback bind (TBD-10)', () => {
         for (const [address, family] of [['127.0.0.1', 'IPv4'], ['127.0.0.2', 'IPv4'], ['127.255.255.254', 'IPv4'], ['::1', 'IPv6'], ['::ffff:127.0.0.1', 'IPv6']]) {
-            const printedHost = serveUrl(address, PORT).replace(/^http:\/\//, '')
-            assert.equal(checkRequest({ method: 'GET', host: printedHost, hasBody: false, ...at(address, family) }), null, printedHost)
+            const printed = serveUrl(address, PORT)
+            for (const host of [printed.replace(/^http:\/\//, ''), new URL(printed).host]) {
+                assert.equal(checkRequest({ method: 'GET', host, hasBody: false, ...at(address, family) }), null, `${host} for ${printed}`)
+            }
         }
+        assert.equal(new URL(serveUrl('::ffff:127.0.0.1', PORT)).host, `[::ffff:7f00:1]:${PORT}`)
     })
 })
 

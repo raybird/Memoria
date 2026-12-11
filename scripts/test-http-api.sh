@@ -629,7 +629,10 @@ echo "  POST /v1/wiki/build（沒有 Origin、Content-Type 與 body）-> 200"
 bind_stop
 
 # TBD-10: on another loopback address the URL serve prints must be accepted, and the attacker's name
-# still refused. The URL is read from the startup line, not rebuilt here.
+# still refused. The URL is read from the startup line, not rebuilt here. curl -g sends the Host as typed,
+# while fetch (the SDK, the adapters) sends new URL(...).host, which rewrites ::ffff:127.0.0.1 as
+# ::ffff:7f00:1 (review-365e8d3), so both clients are run. The adapter is fail-open, so it must bring back
+# the memory written above ("guard write"), not merely exit 0.
 for BIND51 in 127.0.0.2 ::ffff:127.0.0.1; do
     echo "[http] issue-51 SCN-004 綁在 $BIND51 時，它印出的網址可用、攻擊者的名稱被拒"
     BPORT=$((BPORT + 1)); P=$BPORT
@@ -640,8 +643,14 @@ for BIND51 in 127.0.0.2 ::ffff:127.0.0.1; do
     expect_code 200 "SCN-004 $BIND51 Host localhost:9000" -g -H 'Host: localhost:9000' "$URL51/v1/brief"
     expect_code 403 "SCN-004 $BIND51 Host evil.example:$P" -g -H "Host: evil.example:$P" "$URL51/v1/brief"
     expect_refusal 'Host' "SCN-004 $BIND51 Host evil.example 錯誤訊息"
+    FETCH51=$(node -e "fetch(process.argv[1]+'/v1/brief').then(async r=>console.log(new URL(process.argv[1]).host+' '+r.status+' '+(await r.text()).slice(0,160)))" "$URL51" || true)
+    case "$FETCH51" in *" 200 "*) ;; *) echo "  ✗ SCN-004 $BIND51 fetch $URL51/v1/brief: 應回 200，實際「$FETCH51」"; exit 1 ;; esac
+    ADAPTER51=$(echo '{"hook_event_name":"UserPromptSubmit","session_id":"guard-bind","prompt":"guard write","cwd":"/tmp","transcript_path":"/dev/null"}' \
+        | "$ROOT_DIR/cli" adapter claude-code --server "$URL51" --project guard)
+    node -e "const c=JSON.parse(process.argv[1]).hookSpecificOutput.additionalContext;if(!c.includes('guard write'))throw new Error('additionalContext 沒有帶出記憶：'+JSON.stringify(c))" "$ADAPTER51" \
+        || { echo "  ✗ SCN-004 $BIND51 adapter claude-code --server $URL51: $ADAPTER51"; exit 1; }
     bind_stop
-    echo "  $URL51/v1/brief -> 200；Host localhost:9000 -> 200；Host evil.example:$P -> 403"
+    echo "  $URL51/v1/brief -> 200（curl）；fetch（Host ${FETCH51%% *}）-> 200；adapter 帶出記憶；Host localhost:9000 -> 200；Host evil.example:$P -> 403"
 done
 
 echo "[http] issue-51 SCN-008 綁到非 loopback 位址時不檢查 Host，Origin 檢查照舊"
