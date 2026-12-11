@@ -96,7 +96,7 @@
        - 呼叫端只測 claude-code adapter；codex、antigravity adapter 共用同一個 SDK 傳輸方式，沒有逐一測。
        - 停用 `autoSelectFamily` 的使用者（`--no-network-family-autoselection` 或程式內 `net.setDefaultAutoSelectFamily(false)`）在 (a) 環境會連不上。
      - **TBD-5 的結論**：2026-12-11 定案為不影響本次交付（見 README TBD-5）：預設 base URL 不改；只解析到 `::1` 的系統列為 OPERATIONS 的已知限制（SCN-010 增補）。協調者在 Node 22.20.0 獨立重現了 (a) 預設成功、(a) 關閉自動選擇失敗、(b) 失敗三格。
-2. 📝 **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
+2. ✅ **步驟 2：位址解析與驗證的純函式**（SCN-005、SCN-008 的格式檢查、SCN-009 的旗標拒絕；TBD-1、TBD-2、TBD-4 定案後）
    - 相依：SCN-005、SCN-008、SCN-009 核准。
    - 產出：解析與 loopback 判斷函式；`tests/` 下的 `node:test` 單元測試。
    - 完成判準：
@@ -104,6 +104,13 @@
      - 紅燈：單元測試在函式不存在或未實作時因目標行為失敗（不是 import 錯誤），再最小實作到綠燈。
      - 測試涵蓋 SCN-005 的五列、SCN-008 的 `not-an-ip` 與 `999.1.1.1`（訊息含值與來源）、主機名稱 `localhost` 被拒、UI 模式帶旗標被拒且忽略 `MEMORIA_HOST`、loopback 判斷（`127.0.0.1`、`127.5.5.5`、`::1` 是；`0.0.0.0`、`::`、`192.0.2.1` 不是）。期望值是寫死的字面值，不以同一套邏輯重算。
      - `pnpm run check`、`pnpm run test:unit` 通過。
+   - 完成證據（2026-12-11，工作區基於 `79f54ff`）：
+     - **GitNexus impact**（索引 `Memoria`，主工作區於 `deadc1c`）：`startServer` upstream 風險 LOW，直接呼叫者 3 個：`registerSetupCommand`（`src/cli/commands/setup.ts`）、`registerServeCommand`（`src/cli/commands/serve.ts`）、`scripts/ui-http-driver.mts`；間接 `run`（`src/cli.ts`）。`registerServeCommand`、`registerSetupCommand` upstream 都是 LOW，只有 `run` 一個呼叫者。
+     - **位置**：`src/server.ts` 新增 `resolveServeHost`、`isLoopbackHost`、`serveUrl`（`startServer` 在步驟 3 接線，本步驟不改它）。不另開模組，維持 README 涉及檔案的範圍。測試在 [tests/serve-host.test.ts](../../../tests/serve-host.test.ts)，13 個案例，期望值都是 Scenario 原文的字面值。
+     - **紅燈**：先放三個保留改動前行為的空殼（`resolveServeHost` 回 `{host:'', source:'default'}`、`isLoopbackHost` 回 `false`、`serveUrl` 回 `http://localhost:{port}`），讓測試能載入、失敗原因落在行為上。`env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME node --import tsx --test tests/serve-host.test.ts` 結束碼 1，`tests 13 / pass 1 / fail 12`：SCN-005 五個案例是 `Expected values to be strictly deep-equal`（拿到空字串位址），SCN-008 三個與 SCN-009 的 `--host` 拒絕是 `Missing expected exception.`，SCN-009 忽略 `MEMORIA_HOST`、loopback 為真、`serveUrl` 都是值不符。唯一通過的是「非 loopback 回 false」，空殼恰好也回 false。
+     - **綠燈**：實作後同一命令結束碼 0，`tests 13 / pass 13`。
+     - **重構**：把三段式條件與來源標籤表收成 `hostSourceLabel`，同一命令仍 `tests 13 / pass 13`；`pnpm run check` 結束碼 0；`pnpm run test:unit`（加同樣的 `env -u` 前綴）結束碼 0，`tests 46 / pass 46`。
+     - **補充**：IPv4 對應的 IPv6 寫法（`::ffff:127.0.0.1`）與展開寫法（`0:0:0:0:0:0:0:1`）由 `net.BlockList` 判為 loopback，這兩個寫法沒有寫進單元測試，只以 `node -e` 手動確認。
 3. 📝 **步驟 3：`startServer`、`serve`、`setup --serve` 接線與端到端測試**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007、SCN-008 的不存在位址、SCN-009）
    - 相依：步驟 2；這些 Scenario 核准；TBD-3、TBD-6 定案。
    - 產出：`src/server.ts`、`src/cli/commands/serve.ts`、`src/cli/commands/setup.ts`；`scripts/test-http-api.sh` 新增綁定位址段落；`scripts/service-manager-driver.mts` 補一條「啟動指令不含 `--host`」的斷言（SCN-002，characterization，預期一開始就綠）。

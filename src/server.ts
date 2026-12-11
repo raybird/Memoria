@@ -28,6 +28,7 @@
 //   POST /v1/repos/:ref/summaries/dismiss      body: { types: GitSummaryType[] } (required, non-empty)
 
 import http from 'node:http'
+import { BlockList, isIP } from 'node:net'
 import { z } from 'zod'
 import { MemoriaCore } from './core/index.js'
 import { renderBrief, resolveMemoriaPaths, existsSync, isValidTopK, TOP_K_RANGE } from './core/index.js'
@@ -529,6 +530,51 @@ export function createServer(core: MemoriaCore): http.Server {
             sendError(res, 500, error instanceof Error ? error.message : String(error))
         }
     })
+}
+
+export type ServeHostSource = 'flag' | 'env' | 'default'
+
+const DEFAULT_HOST = '127.0.0.1'
+
+// issue-50: the address `serve` binds. Precedence matches the port's: --host, then a non-empty
+// MEMORIA_HOST (compose files often leave it blank), then 127.0.0.1. Only IP literals are accepted so
+// that DNS never decides what the unauthenticated API is exposed on. --ui stays on 127.0.0.1 because
+// its router requires Host to be 127.0.0.1:{port}; MEMORIA_HOST is ignored there so a container's
+// setting cannot stop the workspace from starting.
+export function resolveServeHost(input: { flag?: string; env?: string; ui?: boolean }): { host: string; source: ServeHostSource } {
+    if (input.ui) {
+        if (input.flag !== undefined) throw new Error(`--ui 只監聽 127.0.0.1，不接受 --host（收到 ${JSON.stringify(input.flag)}）`)
+        return { host: DEFAULT_HOST, source: 'default' }
+    }
+    if (input.flag === undefined && !input.env) return { host: DEFAULT_HOST, source: 'default' }
+    const source = input.flag !== undefined ? 'flag' : 'env'
+    const host = input.flag ?? input.env ?? ''
+    if (isIP(host) === 0) {
+        throw new Error(`${hostSourceLabel(source)} 的值 ${JSON.stringify(host)} 不是 IP 位址（只接受 IP 字面值，例如 127.0.0.1、0.0.0.0、::1）`)
+    }
+    return { host, source }
+}
+
+function hostSourceLabel(source: ServeHostSource): string {
+    return source === 'flag' ? '--host' : source === 'env' ? 'MEMORIA_HOST' : '預設值'
+}
+
+const LOOPBACK = new BlockList()
+LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4')
+LOOPBACK.addAddress('::1', 'ipv6')
+
+export function isLoopbackHost(host: string): boolean {
+    const family = isIP(host)
+    if (family === 0) return false
+    try {
+        return LOOPBACK.check(host, family === 6 ? 'ipv6' : 'ipv4')
+    } catch {
+        return false
+    }
+}
+
+export function serveUrl(host: string, port: number): string {
+    return `http://${isIP(host) === 6 ? `[${host}]` : host}:${port}`
 }
 
 export async function startServer(port?: number, memoriaHomeOverride?: string, options: { ui?: boolean } = {}): Promise<{ server: http.Server; port: number }> {
