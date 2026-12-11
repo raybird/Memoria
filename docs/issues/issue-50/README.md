@@ -195,7 +195,7 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 ## 風險與首要驗證
 
 - **最大風險**：預設改成只聽 `127.0.0.1` 後，以 `http://localhost:<port>` 連線的既有呼叫端（SDK 預設 base URL、`memoria adapter` 與 hooks、文件的 curl 範例、測試腳本）在 `localhost` 先解析到 `::1` 的系統上連不上。改動前監聽 `::` 雙堆疊，這種系統不會出事，所以現有測試與維護者機器（`localhost` 只解析到 `127.0.0.1`）都看不出來；macOS 的預設 hosts 就同時有 `::1 localhost`。
-- **風險等級與理由**：High。這個 issue 改的是安全邊界（誰能連到沒有認證的 API），而且是對外行為的破壞性變更，`downstream-http-sidecar` 這類部署升級後會連不上；上述 IPv6 相容性也是核心外部行為中尚未確認的一項，失敗時影響所有本機整合。
+- **風險等級與理由**：High。這個 issue 改的是安全邊界（誰能連到沒有認證的 API），而且是對外行為的破壞性變更，`downstream-http-sidecar` 這類部署升級後會連不上；上述 IPv6 相容性也是核心外部行為中尚未確認的一項，失敗時影響所有本機整合。（2026-12-11 更正：步驟 1 已實測，`localhost` 先解析到 `::1` 時 Node 與 curl 都退回 `127.0.0.1` 連上，只解析到 `::1` 的系統列為已知限制，見 TBD-5；等級維持 High，理由剩安全邊界與對下游部署的破壞性變更。）
 - **首要驗證**：主要實作前先做最小技術實驗（實作計畫步驟 1）：在 hosts 改成 `::1` 排在前面的隔離環境（例如 `bwrap` 綁入自訂 `/etc/hosts`），起一個只聽 `127.0.0.1` 的 HTTP 伺服器，分別以 curl、Node `fetch`（SDK 的傳輸方式）與 `memoria adapter` 連 `http://localhost:<port>`；另測 `localhost` 只解析到 `::1` 的情況，並記下結果。
 - **選擇理由**：這是相容性探測：問題在「Node `fetch` 與 curl 遇到 `::1` 被拒時會不會退回 `127.0.0.1`」這個外部行為，答案決定 SDK 預設網址與文件要不要改（TBD-5），也就決定範圍；不需要先寫任何產品程式就能回答。回歸測試網在維護者機器與 CI 上抓不到它，因為兩邊的 `localhost` 都不先解析到 `::1`。
 - **完成證據**：步驟 1 記下隔離環境中 `getent ahosts localhost` 與 Node `dns.lookup('localhost', {all: true})` 的順序確實是 `::1` 在前（判準本身的對照）；三種呼叫端各自的結果；以及一個能證明探測抓得到失敗的對照組（例如以 `--no-network-family-autoselection` 關掉 Node 的自動選擇後 `fetch` 失敗，或只解析到 `::1` 時失敗）。
@@ -211,7 +211,7 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 | TBD-5 | `localhost` 先解析到 `::1` 時既有呼叫端連不連得上，等步驟 1 的實測。若 curl 或 Node `fetch` 有任一連不上，要擇一處理：SDK 與 adapter 的預設 base URL、文件範例改成 `http://127.0.0.1:3917`；或預設同時監聽 `127.0.0.1` 與 `::1`。建議等實測結果再決定，兩者都會擴大範圍、需要另行核准。`localhost` 只解析到 `::1` 的系統必然連不上 `127.0.0.1`，建議只在 OPERATIONS 記為已知限制並寫出改用 `--host ::1` 或 `127.0.0.1` 網址的做法 | 不影響本次交付：2026-12-11 使用者對 SCN-010 增補回覆「可以」，採本列建議。依據是步驟 1 的證據（見 [implementation-plan.md 步驟 1](./implementation-plan.md#實作步驟)）：`::1` 排在前面時，curl、Node `fetch`、`memoria adapter` 在 Node 22.16.0 與 22.20.0 都退回 `127.0.0.1` 連上；以 `--no-network-family-autoselection` 關掉自動選擇的失敗對照組以 `ECONNREFUSED ::1` 失敗；只有 `::1` 時 Node 呼叫端失敗。協調者在 Node 22.20.0 以自己的腳本獨立重現了 (a) 預設成功、(a) 關閉自動選擇失敗、(b) 失敗三格。結論：SDK 與 adapter 的預設 base URL 與文件範例維持 `http://localhost:3917`，不擴大範圍；只解析到 `::1` 的系統與自行關掉 `autoSelectFamily` 的呼叫端列為已知限制，寫入 OPERATIONS（SCN-010 增補）。未實測：macOS 實機、Node 24、codex 與 antigravity adapter（與 claude-code adapter 共用 SDK 的 `fetch`）。追蹤：無，已知限制與替代做法由 OPERATIONS 承載，使用者遇到時照替代做法即可，不需要程式變更 | SCN-003；可能新增範圍 |
 | TBD-6 | 其他啟動入口。建議：`service install` 產生的 unit 與 LaunchAgent 維持不帶 host，吃新預設（背景服務給本機 agent 用，loopback 正是要的行為），也不替 `service install` 加 `--host`；`setup --serve` 透過 `startServer` 讀 `MEMORIA_HOST`，不另加 `setup --host`（`setup` 雖有 `--port`，但需要開放位址的容器部署本來就以環境變數設定）；`Dockerfile` 不加 `ENV MEMORIA_HOST`，因為它的預設指令不啟動伺服器，改在 INSTALL 的 Container 段落說明 | 已解決：2026-12-11 使用者回覆「核准都照建議」，採本列建議（`service install`、`Dockerfile` 不改，不加 `setup --host`，`setup --serve` 經 `startServer` 讀 `MEMORIA_HOST`） | SCN-002、SCN-006、SCN-010 |
 | TBD-7 | 發版層級（本輪不發版）。建議 major：`RELEASE.md`「Release Types」把破壞性的 CLI 行為變更歸為 major，而這次改的是 `serve` 的預設網路行為，`downstream-http-sidecar` 這類部署不改設定就會連不上。反方理由：舊行為與文件寫的「localhost (default)」不符，可以視為修正；過去也有把破壞性的 SDK 變更放在 minor 的例子（1.13.0 移除 `GeminiAdapter`）。發版時另需事先通知使用 `downstream-http-sidecar` 部署形態的下游 | 已解決：2026-12-11 使用者回覆「核准都照建議」，發版層級定為 major；本輪不發版，`CHANGELOG.md` 的 `[Unreleased]` 照 Breaking 寫 | 不影響本輪驗收；影響 CHANGELOG 的寫法與日後發版 |
-| TBD-8 | 一般 API 的 Origin／Content-Type 檢查：改成只聽 loopback 後，本機瀏覽器開的任何網頁仍可對它送跨來源寫入（例如 `Content-Type: text/plain` 的 POST `/v1/remember`，不觸發 CORS preflight）。建議另開 issue 追蹤，不納入本 issue：它會改變 HTTP 端點契約（拒絕某些現在接受的請求），需要盤點 SDK、adapter 與 `downstream-http-sidecar` 送出的標頭，風險與驗證方式都與綁定位址不同；本 issue 先把網路面縮到本機 | 待確認：2026-12-11 使用者決定另開 issue 追蹤、不納入本 issue（預定 issue-51，由協調者建立，尚未建立）；開好後改為 `不影響本次交付` 並寫上編號 | 範圍；若納入則新增 Scenario 與 HTTP 契約文件更新 |
+| TBD-8 | 一般 API 的 Origin／Content-Type 檢查：改成只聽 loopback 後，本機瀏覽器開的任何網頁仍可對它送跨來源寫入（例如 `Content-Type: text/plain` 的 POST `/v1/remember`，不觸發 CORS preflight）。建議另開 issue 追蹤，不納入本 issue：它會改變 HTTP 端點契約（拒絕某些現在接受的請求），需要盤點 SDK、adapter 與 `downstream-http-sidecar` 送出的標頭，風險與驗證方式都與綁定位址不同；本 issue 先把網路面縮到本機 | 不影響本次交付：2026-12-11 使用者決定另開 issue 追蹤、不納入本 issue。追蹤：issue-51（`docs/issues/issue-51/`，本機分支 `issue-51-serve-cross-origin-guard` 的提交 `1b04e74`，驗收劇本待核准，尚未合併、未推送），它的概述以文字回連本項；issue-51 合併後可改成相對連結 | 範圍；若納入則新增 Scenario 與 HTTP 契約文件更新 |
 | TBD-9 | SCN-001～SCN-010 待核准，等 TBD-1～TBD-6 定案後確認寫法；TBD-5 若改變範圍，相關 Scenario 依結果修訂 | 已解決：2026-12-11 使用者回覆「核准都照建議」，SCN-001～SCN-010 照目前寫法核准 | SCN-001～SCN-010 |
 
 ## Timeline
@@ -221,9 +221,10 @@ Feature: memoria serve 預設只讓本機連線，容器部署以 --host 或 MEM
 | 2026-12-11 | 建立 issue：協調者實測 `serve` 監聽所有介面、區網可連；使用者決定預設改 `127.0.0.1` 並新增 `--host`、`MEMORIA_HOST`，接受破壞性變更；驗收劇本與 TBD-1～TBD-9 待確認 |
 | 2026-12-11 | 使用者回覆「核准都照建議」：SCN-001～SCN-010 核准；TBD-1～TBD-4、TBD-6、TBD-7（major）、TBD-9 解決；TBD-8 決定另開 issue（尚未建立）；TBD-5 待使用者確認結論與 SCN-010 的增補 |
 | 2026-12-11 | 依 TBD-5 修訂 SCN-010，增補 `localhost` 只解析到 `::1` 的已知限制一行；使用者回覆「可以」，重新核准 SCN-010，TBD-5 改為不影響本次交付。舊核准基線 70e8ac3 |
+| 2026-12-11 | 顧問依使用者 2026-12-11 的委派決定（使用者已定案「另開 issue」，建立與回填屬於執行）：TBD-8 回填 issue-51（分支 issue-51-serve-cross-origin-guard，提交 1b04e74），改為不影響本次交付；metadata 的風險理由更正為步驟 1 已實測，等級維持 High |
 
 ---
 **建立日期**: 2026-12-11  
 **分級**: Medium — `server.ts`、`serve`、`setup` 三個檔案加測試與文件，邏輯直觀，不動 core 與 schema  
-**風險**: High — 安全邊界、對下游部署的破壞性變更，以及 `localhost` 先解析到 `::1` 時的相容性未實測\
+**風險**: High — 安全邊界、對下游部署的破壞性變更；`localhost` 先解析到 `::1` 的相容性已於步驟 1 實測，只解析到 `::1` 的系統為已知限制\
 **狀態**: 審查中
