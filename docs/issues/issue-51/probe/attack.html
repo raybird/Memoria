@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>issue-51 cross-origin probe</title></head>
+<body>
+<!-- 由頁面監聽器（另一個本機 port）提供；對 http://localhost:{API port} 送 SCN-003 的三種寫入。
+     網址的 ?via= 只用來在紀錄中區分請求，memoria 依 pathname 路由，不影響攻擊是否成立。 -->
+<iframe name="sink" id="sink"></iframe>
+<form id="f" method="POST" enctype="text/plain" target="sink"
+      action="http://localhost:__API_PORT__/v1/remember?via=form-textplain">
+  <input type="hidden" name='{"timestamp":"2026-12-11T00:00:00Z","project":"probe","summary":"form text/plain","events":[],"pad":"' value='"}'>
+</form>
+<pre id="out"></pre>
+<script>
+const target = 'http://localhost:__API_PORT__'
+const out = []
+const log = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n') }
+
+async function run() {
+  // 1. fetch POST，mode no-cors，Content-Type text/plain，body 是 JSON
+  try {
+    await fetch(`${target}/v1/remember?via=fetch-nocors-textplain`, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ timestamp: '2026-12-11T00:00:00Z', project: 'probe', summary: 'fetch text/plain', events: [] })
+    })
+    log('fetch-nocors-textplain: sent')
+  } catch (e) { log('fetch-nocors-textplain: error ' + e) }
+
+  // 2. fetch POST /v1/wiki/build，mode no-cors，沒有 body
+  try {
+    await fetch(`${target}/v1/wiki/build?via=fetch-nocors-nobody`, { method: 'POST', mode: 'no-cors' })
+    log('fetch-nocors-nobody: sent')
+  } catch (e) { log('fetch-nocors-nobody: error ' + e) }
+
+  // 3. HTML 表單 POST，enctype text/plain，送進 iframe
+  await new Promise((resolve) => {
+    const sink = document.getElementById('sink')
+    sink.addEventListener('load', () => resolve(), { once: true })
+    document.getElementById('f').submit()
+    setTimeout(resolve, 3000)
+  })
+  log('form-textplain: submitted')
+  document.body.setAttribute('data-done', '1')
+  log('DONE')
+}
+run()
+</script>
+</body>
+</html>

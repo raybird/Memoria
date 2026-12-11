@@ -17,6 +17,12 @@
 - 不改端點路徑、請求 schema 與成功回應的格式；只新增「拒絕」這一種結果。
 - 不發版；版本層級見 TBD-7。
 
+## 現況
+
+| 外部狀態 | 查證命令 | 上次結果 | 查證日期 |
+|---|---|---|---|
+| issue-50 的實作併入 main（步驟 2 起的前置條件；命令有輸出即已併入，本分支 rebase 後從步驟 2 繼續） | `git log main --oneline --grep "issue-50" -- src/` | 沒有輸出：尚未併入；實作提交只在分支 `issue-50-serve-loopback-default` | 2026-12-11 |
+
 ## 調查結果
 
 2026-12-11 實查（`main` 於 `deadc1c`）。「已實測」是協調者實際送過請求；「依程式推論」只讀了程式，沒有送請求。
@@ -32,12 +38,12 @@
   - 這些端點都沒有逐一實測。
 - **依程式推論：兩個端點完全不讀 body**：`POST /v1/wiki/build` 與 `POST /v1/repos/{ref}/summaries/{summaryId}/dismiss`。任何 Content-Type、甚至沒有 body 的 POST 都會執行。
 - **依程式推論：`POST /v1/sources` 會讀伺服器上的任意檔案**。`importSource()`（`src/core/source-import.ts`）對 body 的 `filePath` 做 `path.resolve` 後 `fs.readFile`，內容匯入成 source。所以跨來源的網頁能讓伺服器把本機任意可讀檔案寫進記憶庫。`POST /v1/repos` 同樣接受任意路徑並登記成觀察中的 repository。
-- **不觸發 preflight 的寫入方式**：瀏覽器對「simple request」（POST，Content-Type 為 `text/plain`、`application/x-www-form-urlencoded` 或 `multipart/form-data`，沒有自訂標頭）不先送 preflight，直接送出請求。伺服器不檢查 Content-Type，所以 `text/plain` 的 JSON body 會被接受；HTML 表單（`enctype="text/plain"`）也組得出合法 JSON。這一點是依瀏覽器規範與上述程式推論，瀏覽器端的實際行為由實作計畫步驟 1 實測。
+- **不觸發 preflight 的寫入方式**：瀏覽器對「simple request」（POST，Content-Type 為 `text/plain`、`application/x-www-form-urlencoded` 或 `multipart/form-data`，沒有自訂標頭）不先送 preflight，直接送出請求。伺服器不檢查 Content-Type，所以 `text/plain` 的 JSON body 會被接受；HTML 表單（`enctype="text/plain"`）也組得出合法 JSON。這一點是依瀏覽器規範與上述程式推論，瀏覽器端的實際行為由實作計畫步驟 1 實測：2026-12-11 Chrome 159 的 `no-cors` fetch 與 `text/plain` 表單都送出了請求，表單組出的 body 能被 `JSON.parse` 解析。
 - **跨來源讀不到回應，但 DNS rebinding 可以**：
   - 依程式推論：伺服器從不送 `Access-Control-Allow-Origin`，所以一般跨來源網頁的 JavaScript 讀不到回應內容，只能「盲寫」。
   - DNS rebinding 讓攻擊者的網域解析到 `127.0.0.1`。這時瀏覽器把請求當成同源，可以讀回應：`GET /v1/brief`、`GET /v1/sessions/{id}/summary`、`GET /v1/repos/{ref}/summaries/pending?with_diff=true` 都會把記憶或 diff 讀出去。這類請求的 `Host` 標頭是攻擊者的網域；伺服器目前不檢查 `Host`。
 - **repo 內呼叫端送出的標頭（依程式與腳本盤點，步驟 1 以實際擷取確認）**：
-  - SDK `MemoriaClient`（`src/sdk.ts`）：POST 一律送 `Content-Type: application/json` 與 JSON body；`dismissSummary` 送 `{}`。GET 不帶 body、不設標頭。沒有設定 `Origin`。Node 內建 `fetch` 會不會自己加 `Origin`，待步驟 1 擷取確認。
+  - SDK `MemoriaClient`（`src/sdk.ts`）：POST 一律送 `Content-Type: application/json` 與 JSON body；`dismissSummary` 送 `{}`。GET 不帶 body、不設標頭。沒有設定 `Origin`。步驟 1（2026-12-11）實測 Node 內建 `fetch` 在 22.16.0 與 22.20.0 都不會自己加 `Origin`（[證據](./implementation-plan.md#實作步驟)）。
   - adapter（`src/adapter/`）：claude-code、codex、antigravity、opencode 都透過 SDK 連線，自己沒有呼叫 `fetch`。`opencode-adapter.ts` 註解裡的 curl 範例帶 `Content-Type: application/json`。
   - 測試腳本：把續行合併後，以文字比對盤點 `scripts/test-*.sh` 的 curl POST，共 72 個有 body 的呼叫，全部帶 `Content-Type: application/json`。包在函式或變數裡的呼叫可能漏算，最終以實作計畫步驟 4 的全套回歸為準。沒有 body 的有 3 個，都沒帶 Content-Type：`test-http-api.sh` 的 `POST /v1/wiki/build`，以及 `test-repo-promotion.sh` 的兩個 `.../dismiss`。沒有任何腳本送 `Origin`；Host 都是 `localhost:{port}`。
   - `scripts/ui-http-driver.mts` 對一般模式送的 `POST /v1/remember` 帶 `Content-Type: application/json`，Host 是 `127.0.0.1:{port}`。
@@ -178,7 +184,7 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: `dc85987`
 - **核准來源**: 2026-12-11 協調者向使用者提問「issue-51 的驗收條件與待確認事項是否核准？」，附九條劇本的重點、「照文件的建議核准」的建議與 `downstream-http-sidecar` 標頭的調查結果，使用者回覆「51 核准」：核准 SCN-001～SCN-009（依 `1b04e74` 的寫法），TBD-1～TBD-8 照各列建議解決（經協調者轉述）
 
 全部 Scenario 於 2026-12-11 核准
@@ -226,5 +232,5 @@ Feature: 一般模式 HTTP API 不接受瀏覽器的跨來源請求與 DNS rebin
 ---
 **建立日期**: 2026-12-11  
 **分級**: Medium — 集中在 `server.ts` 的請求入口，加單元測試、一支 E2E 腳本與 HTTP 契約文件；不動 core 與 schema  
-**風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；下游與瀏覽器實際送出的標頭尚未確認\
-**狀態**: 待實作
+**風險**: High — 安全邊界、HTTP 端點契約的破壞性變更；呼叫端與 Chrome 實際送出的標頭已由步驟 1 確認，風險等級不變\
+**狀態**: 等待 issue-50 併入 main

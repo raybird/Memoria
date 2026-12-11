@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>issue-51 DNS rebinding probe</title></head>
+<body>
+<!-- 由 API 監聽器提供，瀏覽器以 http://evil.example:{API port}/__probe/rebind.html 開啟
+     （Chrome 的 --host-resolver-rules 把 evil.example 對到 127.0.0.1，模擬 DNS rebinding 之後的狀態）。
+     頁面與 API 同源，所以 JavaScript 讀得到回應；記錄這時送出的 Host 與 Origin。 -->
+<pre id="out"></pre>
+<script>
+const out = []
+const log = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n') }
+
+async function run() {
+  // 同源 GET：讀記憶
+  try {
+    const r = await fetch('/v1/brief?via=rebind-get')
+    const text = await r.text()
+    log('rebind-get: status ' + r.status + ' readable=' + (text.length > 0))
+  } catch (e) { log('rebind-get: error ' + e) }
+
+  // 同源 POST：寫記憶（application/json，同源不需要 preflight）
+  try {
+    const r = await fetch('/v1/remember?via=rebind-post-json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timestamp: '2026-12-11T00:00:00Z', project: 'probe', summary: 'rebind', events: [] })
+    })
+    log('rebind-post-json: status ' + r.status)
+  } catch (e) { log('rebind-post-json: error ' + e) }
+  log('DONE')
+}
+run()
+</script>
+</body>
+</html>

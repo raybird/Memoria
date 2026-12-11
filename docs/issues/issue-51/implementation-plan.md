@@ -8,7 +8,7 @@
 
 - `createServer(core)`（`src/server.ts`）的 handler 依序比對 method 與 pathname，請求進來後沒有任何共用的前置檢查。加檢查只需要在路由比對之前插入一段，不必改各端點。
 - 讀 body 的端點經 `readValidatedBody()` 或 `readBody()`，兩者都不看 `Content-Type`；`/v1/wiki/build` 與 `.../dismiss` 不讀 body。
-- repo 內呼叫端：有 body 的 POST 都送 `application/json`，沒有呼叫端送 `Origin`，Host 都是 `localhost` 或 `127.0.0.1` 加 port。Node `fetch` 實際送出的標頭待步驟 1 確認。
+- repo 內呼叫端：有 body 的 POST 都送 `application/json`，沒有呼叫端送 `Origin`，Host 都是 `localhost` 或 `127.0.0.1` 加 port。步驟 1（2026-12-11）實測 Node 內建 `fetch` 在 22.16.0 與 22.20.0 都不送 `Origin`。
 - 綁定位址由 issue-50 決定；本 issue 的 Host 檢查需要它（TBD-2）。
 
 ### 2. 候選做法與取捨
@@ -45,11 +45,11 @@
 
 - **repo 內**：依盤點不受影響（SCN-005）。
   - 3 個沒有 body、沒有 Content-Type 的測試呼叫，在建議的 TBD-3 (b) 下放行；採 (c) 時要改這 3 處，等於改了既有測試。
-  - 步驟 1 會確認 Node `fetch` 不自動加 `Origin`；若會加，TBD-1 的建議不成立，要回到使用者。
+  - 步驟 1 已確認 Node `fetch` 不自動加 `Origin`（2026-12-11），TBD-1 的前提成立。
 - **`downstream-http-sidecar`**：依 TBD-4（2026-12-11 協調者檢視原始碼）不受影響：
   - 它以服務名稱連入，但綁在非 loopback，TBD-2 (a) 下不檢查 Host。
   - 有 body 的請求送 `application/json`，TBD-3 (b) 放行；沒有 body 的請求不帶 Content-Type，也放行。
-  - 沒有瀏覽器端程式直接呼叫，原始碼不設定 `Origin`；它用 `fetch` 送的 GET `/v1/health` 會不會被自動加上 `Origin`，由步驟 1 確認。
+  - 沒有瀏覽器端程式直接呼叫，原始碼不設定 `Origin`；它用 `fetch` 送的 GET `/v1/health` 不會被自動加上 `Origin`（步驟 1 以相同寫法重現確認）。
 - **其他使用者自寫的整合**：自行加 `Origin`，或送非 JSON Content-Type 的呼叫端會被拒。由 CHANGELOG 的 Breaking 段落說明（SCN-009）。
 
 ### 5. 使用方式對照
@@ -70,7 +70,7 @@
 
 > SCN-001～SCN-009 於 2026-12-11 核准，TBD-1～TBD-8 已解決（見 [README.md](./README.md#gherkin-核准紀錄)）。步驟 2 之後都要等 issue-50 併入 `main`、本分支 rebase 之後才可執行。步驟 1 只做探測、不改產品程式，用來確認已定案的 TBD-1～TBD-3 的前提成立；結果推翻任何一項時，停下來交給使用者，不自行改驗收劇本。
 
-1. 📝 **步驟 1：標頭契約探測（首要驗證）**（支援 SCN-003、SCN-005；定案 TBD-1～TBD-3 的前提）
+1. ✅ **步驟 1：標頭契約探測（首要驗證）**（支援 SCN-003、SCN-005；定案 TBD-1～TBD-3 的前提）
    - 相依：無。
    - 產出：探測腳本放 `docs/issues/issue-51/probe/`；本步驟的證據段。
    - 內容：
@@ -84,6 +84,54 @@
      - Chrome 三種請求都記到非本機 `Origin`（或記到沒有）；沒有 `Origin` 的請求要列出來，因為 TBD-1 的規則擋不住它。
      - 依結果回報已定案的 TBD-1～TBD-3 前提是否仍成立；不成立時交給使用者裁決。
      - 限制照實記下：只測 Chrome；Firefox、Safari 沒測。
+   - **證據（2026-12-11）**：
+     - 被測狀態：產品程式為 `dc85987`（與 `main` 的 `deadc1c` 相同，步驟 1 不改產品程式），探測腳本為本步驟提交的 `docs/issues/issue-51/probe/`。記錄伺服器不是 `memoria serve`，是 `probe/capture-server.mjs`：只記標頭、回 200、不送 CORS 標頭。
+     - 命令（repo 根目錄，輸出目錄是 scratchpad 下新建的空目錄）：`env -u LIBSQL_URL -u MEMORIA_EMBED_PROVIDER -u MEMORIA_VECTOR_TIMEOUT_MS -u MEMORIA_HOME -u MEMORIA_HOST NODE_22_16={官方 tarball 解出的 v22.16.0 node} bash docs/issues/issue-51/probe/run-probe.sh {輸出目錄}`，exit 0。腳本自己設定暫存 `MEMORIA_HOME`；記錄伺服器綁 `127.0.0.1`，以 `$!` 取得 PID 並與伺服器自報的 PID 比對後才繼續，結束時以 PID 關掉。
+     - 環境：Node v22.16.0（官方 tarball，SHASUMS256 雜湊相符）與 v22.20.0；curl 8.18.0；Google Chrome 159.0.8154.58 headless，每次用新建的 `--user-data-dir`，`--host-resolver-rules` 只放行 `localhost`、`127.0.0.1` 與對到 `127.0.0.1` 的 `evil.example`，其他名稱一律解析失敗，`--no-proxy-server`。
+     - 判準對照：curl 手動加 `Origin: https://evil.example` 的請求在紀錄中看得到 `https://evil.example`（下表第一列），`summarize.mjs` 印出「OK 所有判準成立」。
+     - 失敗對照：以 `PROBE_DROP_ORIGIN=1` 啟動一個會丟掉 Origin 的記錄伺服器，送同一個 curl，`summarize.mjs --control-only` 印出「FAIL 判準對照失敗：curl 手動加的 Origin: https://evil.example 沒有出現在紀錄中」，exit 1。擷取壞掉時判準會變紅。
+     - 第一次執行（未列入結果）：Chrome 規則漏了 `EXCLUDE 127.0.0.1`，攻擊頁 `ERR_NAME_NOT_RESOLVED`，`summarize.mjs` 對三種請求各報「紀錄中沒有這個請求」並 exit 1；補上規則後重跑即上表。這也證明 Chrome 的請求沒到時判準會變紅。
+     - 結果表（`summarize.mjs` 原樣輸出；API port 寫成 P，攻擊頁 port 寫成 Q；「（無）」是沒有這個標頭）：
+
+       | 呼叫端 | 請求 | Origin | Host | Content-Type | Sec-Fetch-Site | Sec-Fetch-Mode |
+       |---|---|---|---|---|---|---|
+       | curl-origin-control | POST /v1/recall | https://evil.example | localhost:P | text/plain | （無） | （無） |
+       | curl-doc-remember | POST /v1/remember | （無） | localhost:P | application/json | （無） | （無） |
+       | curl-doc-health | GET /v1/health | （無） | localhost:P | （無） | （無） | （無） |
+       | curl-nobody-wiki-build | POST /v1/wiki/build | （無） | localhost:P | （無） | （無） | （無） |
+       | sdk-node-v22.16.0 | POST /v1/remember | （無） | localhost:P | application/json | （無） | cors |
+       | sdk-node-v22.16.0 | POST /v1/recall | （無） | localhost:P | application/json | （無） | cors |
+       | sdk-node-v22.16.0 | GET /v1/health | （無） | localhost:P | （無） | （無） | cors |
+       | node-http-v22.16.0 | POST /v1/remember | （無） | localhost:P | application/json | （無） | （無） |
+       | node-http-v22.16.0 | POST /v1/recall | （無） | localhost:P | application/json | （無） | （無） |
+       | node-http-v22.16.0 | GET /v1/health | （無） | localhost:P | （無） | （無） | cors |
+       | sdk-node-v22.20.0 | POST /v1/remember | （無） | localhost:P | application/json | （無） | cors |
+       | sdk-node-v22.20.0 | POST /v1/recall | （無） | localhost:P | application/json | （無） | cors |
+       | sdk-node-v22.20.0 | GET /v1/health | （無） | localhost:P | （無） | （無） | cors |
+       | node-http-v22.20.0 | POST /v1/remember | （無） | localhost:P | application/json | （無） | （無） |
+       | node-http-v22.20.0 | POST /v1/recall | （無） | localhost:P | application/json | （無） | （無） |
+       | node-http-v22.20.0 | GET /v1/health | （無） | localhost:P | （無） | （無） | cors |
+       | adapter-claude-code | POST /v1/recall | （無） | localhost:P | application/json | （無） | cors |
+       | chrome-cross-origin | GET /attack.html | （無） | 127.0.0.1:Q | （無） | none | navigate |
+       | chrome-cross-origin（fetch-nocors-textplain） | POST /v1/remember | http://127.0.0.1:Q | localhost:P | text/plain | cross-site | no-cors |
+       | chrome-cross-origin（fetch-nocors-nobody） | POST /v1/wiki/build | http://127.0.0.1:Q | localhost:P | （無） | cross-site | no-cors |
+       | chrome-cross-origin | GET /favicon.ico | （無） | 127.0.0.1:Q | （無） | same-origin | no-cors |
+       | chrome-cross-origin（form-textplain） | POST /v1/remember | http://127.0.0.1:Q | localhost:P | text/plain | cross-site | navigate |
+       | chrome-rebind | GET /__probe/rebind.html | （無） | evil.example:P | （無） | （無） | （無） |
+       | chrome-rebind（rebind-get） | GET /v1/brief | （無） | evil.example:P | （無） | （無） | （無） |
+       | chrome-rebind（rebind-post-json） | POST /v1/remember | http://evil.example:P | evil.example:P | application/json | （無） | （無） |
+       | chrome-rebind | GET /favicon.ico | （無） | evil.example:P | （無） | （無） | （無） |
+
+     - 列說明：`curl-doc-*` 照根目錄 `AGENTS.md`「Agent Runtime Quickstart」的寫法；`curl-nobody-wiki-build` 照 `scripts/test-http-api.sh` 的 `curl -sf -X POST .../v1/wiki/build`；`sdk-node-*` 是 `MemoriaClient` 的 `remember`、`recall`、`health`；`node-http-*` 照 TBD-4 記下的 `downstream-http-sidecar` 寫法重現（`node:http` 的 request 只設 `Content-Type` 與 `Content-Length`，GET `/v1/health` 用 `fetch`），不是下游程式本身；`adapter-claude-code` 是 `./cli adapter claude-code` 收到 `UserPromptSubmit` 時送出的請求（只有一個 recall）。`chrome-*` 的 GET `/attack.html`、`/__probe/rebind.html`、`/favicon.ico` 是載入探測頁本身，不是受測請求。
+     - Chrome 三種跨來源寫入都帶 `Origin: http://127.0.0.1:Q`（攻擊頁的來源，不是伺服器自己的來源）。依 SCN-003 攻擊頁由另一個本機 port 提供，所以 Origin 是本機位址；TBD-1 (a) 拒絕任何 `Origin`，不看它是不是本機。沒有任何一個跨來源寫入少了 `Origin`。表單送出的 body 是 `{"timestamp":...,"events":[],"pad":"="}` 加 CRLF，`JSON.parse` 成功，證實表單組得出合法 JSON。
+     - DNS rebinding 模擬（`evil.example` 對到 `127.0.0.1`，頁面與 API 同源）：同源 GET `/v1/brief` 沒有 `Origin`，頁面讀得到回應（DOM 記錄 `status 200 readable=true`），只有 Host 是 `evil.example:P`；同源 POST 帶 `Origin: http://evil.example:P`。
+     - 結論，已定案的前提都成立，沒有推翻任何一項：
+       - TBD-1 (a)：repo 內呼叫端（curl、SDK 在 22.16.0 與 22.20.0、adapter）與下游寫法的重現都不送 `Origin`，Node 內建 `fetch` 不會自己加；Chrome 的三種跨來源寫入都帶 `Origin`。
+       - TBD-2 (a)：DNS rebinding 的同源 GET 不帶 `Origin`，只能靠 Host 擋，Host 確實是攻擊者網域；repo 內呼叫端的 Host 都是 `localhost:P`。
+       - TBD-3 (b)：有 body 的呼叫端都送 `application/json`；沒有 body 的 curl POST 不帶 Content-Type。Chrome 的兩個有 body 的跨來源寫入都是 `text/plain`。
+     - 實作要注意的發現：Node 內建 `fetch`（undici）會送 `Sec-Fetch-Mode: cors`；Chrome 對 `http://evil.example` 這種非安全來源完全不送 `Sec-Fetch-*`。兩者都說明一般模式不能沿用 `--ui` router 的 `Sec-Fetch-Site` 判斷，核准的規則也沒有用到它。
+     - 限制：只測 Chrome 159 headless，Firefox、Safari 沒測。攻擊頁在本機 port，沒有測公開網站對 loopback 的請求（Chrome 的 Local Network Access 可能另外阻擋或要求權限，本 issue 不依賴它）。`downstream-http-sidecar` 只重現寫法，沒有擷取下游本身的請求；它的 Host（服務名稱加 `:3917`）依 TBD-4 由連線網址決定，沒有探測。adapter 只測 claude-code 的 `UserPromptSubmit`，codex、antigravity 走同一個 SDK。
+     - 殘留行程：每次 Chrome 結束後以新建的 profile 路徑檢查 `ps`，兩次都是「（無）」；探測結束後以 `capture-server.mjs`、`sdk-call.mts`、`node-http-call.mjs`、輸出目錄名稱檢查 `ps`，沒有殘留。
 2. 📝 **步驟 2：請求檢查的純函式**（SCN-001、SCN-002、SCN-004、SCN-006、SCN-007 的判斷部分）
    - 相依：步驟 1；issue-50 已併入 `main` 且本分支已 rebase（TBD-1～TBD-3、TBD-5 與相關 Scenario 已於 2026-12-11 核准）。
    - 產出：`checkRequest` 純函式；`tests/` 下的 `node:test` 單元測試。
@@ -138,7 +186,7 @@
 
 - [x] SCN-001～SCN-009 已核准，TBD-1～TBD-5 已定案，TBD-4 有答案或使用者明確接受沒有答案
 - [ ] issue-50 已併入 `main`，本分支已 rebase
-- [ ] 步驟 1 的判準對照（手動 `Origin` 記得到）有記錄
+- [x] 步驟 1 的判準對照（手動 `Origin` 記得到）有記錄
 - [ ] 改 `createServer` 前跑過 GitNexus impact；提交前跑過 `detect_changes`
 - [ ] 每個會改變行為的步驟都有紅綠重構證據
 - [ ] 既有腳本沒有為了遷就規則而改請求標頭
