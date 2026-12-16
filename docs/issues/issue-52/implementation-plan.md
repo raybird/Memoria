@@ -1,0 +1,71 @@
+# Issue 52 實作計畫
+
+風險與首要驗證見 [README](./README.md#風險與首要驗證)。全部 Scenario 已於 2026-12-16 核准。
+
+## 設計方案
+
+- **migration**：在 `src/core/db/schema.ts` 新增一筆 migration，為 `recall_telemetry` 加兩個可為 NULL 的 TEXT 欄位，寫法與 `recall_telemetry_add_query_text` 相同，先查 `PRAGMA table_info` 再 `ALTER TABLE`。`logRecallTelemetry` 裡的 `CREATE TABLE IF NOT EXISTS` 也補上這兩欄。
+  - `hit_refs`：召回時寫入，JSON 陣列 `[{"id": "...", "vector_only": true}]`，順序與回傳給呼叫端的命中相同。`vector_only` 只在命中沒有 `relevance`（只靠語意索引找到，見 issue-9）時為 true。
+  - `outcome_hits`：回報時寫入，JSON 陣列 `[{"id": "...", "score": 0.9}]`。同一個 recall_id 再回報時覆寫，與 `utility_score` 相同。沒帶 hits 的回報不寫，維持 NULL。
+- **召回寫入**：`logRecallTelemetry` 的 input 加選用的 `hits`。寫法和 query_text 一樣，用 INSERT 之後另一句 UPDATE，所以沒有這個欄位的舊呼叫路徑不會出錯。`recall()` 傳入的是已經 collapse 過、要回傳給呼叫端的 `hits`。寫入仍在原本的 try/catch 裡；回傳內容不因此改變。
+- **回報寫入**：`recordRecallOutcome` 在原本的 UPDATE 之後，有 hits 時另外寫 `outcome_hits`。`memory_utility` 的累加邏輯不動。
+- **報告**：在 `src/core/db/telemetry.ts` 新增純讀的查詢，透過 `MemoriaCore.recallEffectiveness({ window })` 回傳 `MemoriaResult`。內容如下：
+  - 樣本：期間內的召回數、有 `hit_refs` 的召回數、沒有 `hit_refs` 的舊紀錄數、有 explicit 分數的召回數、有 `outcome_hits` 的召回數。
+  - 語意貢獻：`outcome_hits` 中分數 ≥ 0.5 的命中數，其中 `hit_refs` 標為 `vector_only` 的筆數與比例。
+  - 來源組成：依來源分組，列出回傳次數、被指名有用的次數與有用率；另列 `utility_score = 0` 的召回回傳的命中來源分布。
+  - 歷來覆蓋：不限期間，依 `memory_utility` 算各來源曾被評為有用（explicit 平均 ≥ 0.5）的記憶數。分母是同一來源可召回的記憶數，以 `recall_fts` 的列計算。
+  - 分母為 0 的項目回傳 `null`，CLI 印成「資料不足」。
+- **來源分類**：在報告時依 id 判斷，不在召回時查表，避免拖慢召回。
+  - `note-`／`noteev-` 歸為手寫筆記，成對的兩筆以 `noteFingerprintOf` 合成一筆。
+  - `gitsum-{summary}` 與 `gitdec-{summary}-{n}` 歸為 git，類型以 `git_summaries.summary_type` 查得；摘要已不存在時歸為 git 的 unknown。
+  - 其他都歸為「其他」，包括匯入的 session 與 skill。
+- **有用門檻**：`USEFUL_SCORE = 0.5`，寫成常數。
+- **CLI**：`stats --effectiveness` 與 `--zero-utility` 同層，共用 `--window`（預設 P30D）與 `--json`。兩個旗標同時給時報錯。不加旗標的 `stats` 輸出不變。
+- 不新增 HTTP 端點，`/v1/stats` 的回應也不變。
+
+## 使用方式對照
+
+| 項目 | 變更前 | 變更後 |
+|------|--------|--------|
+| 有用的命中是不是只靠語意找到 | 查不到 | `stats --effectiveness` 的語意貢獻段 |
+| 零分召回回傳了哪些來源 | 查不到 | `stats --effectiveness` 的來源組成段 |
+| 各來源曾被評為有用的比例 | 手寫 SQL 連 `memory_utility` | `stats --effectiveness` 的歷來覆蓋段 |
+| `recall`、`feedback`、`stats` 的既有輸出 | — | 不變 |
+
+## 實作步驟
+
+1. 📝 **基準（SCN-001、SCN-002、SCN-006、SCN-007 的回歸前提）** — 在 `tests/` 新增 characterization test。固定的隔離資料根（含手寫筆記、git 促升記憶與一般 session），以 stub provider 跑 keyword 與 vector 兩種模式的 recall，斷言 JSON 輸出（去掉 `recall_id`、`latency_ms`、`meta.timestamp` 與隨時間衰減的 `score`）等於存檔的字面值；feedback 帶 hits 後，`memory_utility` 的列等於手算值。相依：無。
+   - 完成判準：在未修改的程式碼上通過，且連跑 3 次結果相同。
+   - 已知：GitNexus impact（2026-12-16，upstream）`logRecallTelemetry` 為 HIGH，影響 recall、createServer、createUiRouter、verifyVectorReadiness 共 4 個流程；`recordRecallOutcome` 為 LOW；`queryStats` 為 LOW。HIGH 已在建立本 issue 時告知使用者。
+2. 📝 **SCN-007：migration** — 先在 `scripts/test-migrations.sh` 斷言新欄位存在、舊列的分數讀得到，取得紅燈，再加 migration。相依：步驟 1。
+   - 完成判準：`test-migrations.sh` 綠燈；步驟 1 的測試仍綠燈；不加旗標的 `stats --json` 在變更前後相同。
+3. 📝 **SCN-001、SCN-006：召回寫入命中組成** — 先寫斷言取得紅燈：vector 模式召回後 `hit_refs` 的 id 與 `vector_only` 等於預期字面值。再實作寫入。故障注入：讓寫入 `hit_refs` 拋錯，斷言 recall 仍回傳與基準相同的命中。相依：步驟 2。
+   - 完成判準：斷言綠燈；步驟 1 的 recall 基準不變；`test-vector-recall.sh` 全綠。
+4. 📝 **SCN-002：回報寫入指名的命中** — 先寫斷言取得紅燈，再實作。相依：步驟 2。
+   - 完成判準：`outcome_hits` 等於預期；步驟 1 的 `memory_utility` 基準不變；沒帶 hits 的回報維持 NULL。
+5. 📝 **SCN-003、SCN-004、SCN-005：效益報告** — 建一份人工推導過答案的 fixture，例如 3 次召回、7 筆命中、2 筆語意獨有、其中 1 筆被指名有用，預期值直接寫成字面值，不用報告程式的算法重算。先寫報告查詢的單元測試取得紅燈，再實作 core 方法與 `stats --effectiveness`。CLI 的人讀與 `--json` 輸出在 `test-cli-memory.sh` 斷言。相依：步驟 3、4。
+   - 完成判準：三個 Scenario 的斷言綠燈；含舊紀錄（沒有 `hit_refs`）與分母為 0 的情況；兩個旗標同時給時報錯。
+6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp 組，本機依地雷 M-4 清掉 `LIBSQL_URL` 等變數。更新文件：`docs/CLI.md`、`docs/CLI.zh-TW.md`（新旗標）；`docs/OPERATIONS.md`（migration 與兩個新欄位）；`docs/agents/architecture.md`（遙測記錄的內容）；`AGENTS.md`（MemoriaCore API 清單加 `recallEffectiveness`）。相依：步驟 2 到 5。
+   - 完成判準：上述測試全綠；文件與實作一致；commit 前跑 `detect_changes`，只影響預期的 symbol。
+
+## 測試策略
+
+| 驗收編號 | 層級 | 做法 |
+|---|---|---|
+| SCN-001 | 整合 | `test-vector-recall.sh`（stub provider）讀 DB 斷言 `hit_refs`；單元測試覆蓋 `vector_only` 的判定 |
+| SCN-002 | 單元 | `tests/` 呼叫 core 的 recall 與 feedback，讀 DB 斷言 |
+| SCN-003、SCN-004、SCN-005 | 單元＋CLI | 報告查詢以人工推導的 fixture 做單元測試；CLI 輸出在 `test-cli-memory.sh` 斷言 |
+| SCN-006 | 單元 | 故障注入，斷言 recall 回傳不變 |
+| SCN-007 | 整合 | `test-migrations.sh` 用變更前的 DB |
+
+步驟 1 的 characterization test 是 SCN-001、SCN-002、SCN-006、SCN-007「既有行為不變」的共同證據。
+
+## 檢查清單
+
+- [x] 所有 Scenario 已核准（2026-12-16）
+- [ ] 改 symbol 前跑 GitNexus impact，HIGH 已告知
+- [ ] 不新增依賴、不新增命令、不改 CLI 命令名
+- [ ] migration 只加欄位，舊 DB 可讀
+- [ ] recall、feedback 與不加旗標的 stats 輸出不變
+- [ ] 常青文件與 `.zh-TW.md` 同步
+- [ ] commit 前跑 `detect_changes`
