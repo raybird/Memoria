@@ -38,8 +38,9 @@
    - 完成判準：在未修改的程式碼上通過，且連跑 3 次結果相同。
    - 已知：GitNexus impact（2026-12-16，upstream）`logRecallTelemetry` 為 HIGH，影響 recall、createServer、createUiRouter、verifyVectorReadiness 共 4 個流程；`recordRecallOutcome` 為 LOW；`queryStats` 為 LOW。HIGH 已在建立本 issue 時告知使用者。
    - 完成證據：✅ 2026-12-16。`tests/recall-telemetry.test.ts` 的 baseline 區塊有 3 個測試：keyword recall、vector recall（含一筆語意獨有命中）、feedback 對 `memory_utility` 與 `recall_telemetry` 的寫入。期望值是未修改程式碼的實際輸出，寫成字面值；比較的是 JSON 序列化後的結果，也就是 CLI `--json` 與 HTTP 實際送出的內容。語意召回用測試自建的假 helper（`MEMORIA_VECTOR_RECALL_CMD`），固定回傳一筆關鍵字查不到的決策，所以不需要 helper 的依賴，結果也固定。在未修改的程式碼上執行 `node --import tsx --test tests/recall-telemetry.test.ts` 連跑 3 次都是 pass 3、fail 0；`pnpm run check` 通過；`pnpm run test:unit` 為 76 pass、0 fail。
-2. 📝 **SCN-007：migration** — 先在 `scripts/test-migrations.sh` 斷言新欄位存在、舊列的分數讀得到，取得紅燈，再加 migration。相依：步驟 1。
+2. ✅ **SCN-007：migration** — 先在 `scripts/test-migrations.sh` 斷言新欄位存在、舊列的分數讀得到，取得紅燈，再加 migration。相依：步驟 1。
    - 完成判準：`test-migrations.sh` 綠燈；步驟 1 的測試仍綠燈；不加旗標的 `stats --json` 在變更前後相同。
+   - 完成證據：✅ 2026-12-16。`test-migrations.sh` 新增 issue-52 SCN-007 段落，做法同 issue-32：同一份資料做成兩個 home。一份刪掉 `hit_refs`、`outcome_hits` 與 migration 19 的紀錄後再開啟，另一份不動。斷言三件事：升級後兩欄都在、migration 19 有紀錄、舊列的新欄位為 NULL；兩筆召回紀錄（其中一筆分數 0.8）升級前後逐列相同；`stats --json` 的 data 與未降級的副本相同。紅燈：加 migration 前，這段報「升級後 recall_telemetry 沒有 hit_refs 欄位」並以 exit 1 結束。第一次的紅燈是查詢不存在欄位的 SQL 錯誤，不是目標行為，所以把欄位檢查移到查詢之前，重跑後才得到上述訊息。綠燈：`schema.ts` 新增 migration 19 `recall_telemetry_add_hit_refs`，新資料庫的基本 DDL 與 `logRecallTelemetry` 的 `CREATE TABLE IF NOT EXISTS` 也補上兩欄；`test-migrations.sh` 全段通過（exit 0），步驟 1 的測試 pass 3。另外拿 main 的 `cli`（dist 建於 2026-12-12，晚於 stats 與 telemetry 最後一次修改的 2026-12-04）與本分支，對同一份資料（sync 範例 session、一則筆記、一次召回與回報）各跑一次 `stats --json`，data 逐位元組相同（576 bytes）。`pnpm run check` 通過。
 3. 📝 **SCN-001、SCN-006：召回寫入命中組成** — 先寫斷言取得紅燈：vector 模式召回後 `hit_refs` 的 id 與 `vector_only` 等於預期字面值。再實作寫入。故障注入：讓寫入 `hit_refs` 拋錯，斷言 recall 仍回傳與基準相同的命中。相依：步驟 2。
    - 完成判準：斷言綠燈；步驟 1 的 recall 基準不變；`test-vector-recall.sh` 全綠。
 4. 📝 **SCN-002：回報寫入指名的命中** — 先寫斷言取得紅燈，再實作。相依：步驟 2。

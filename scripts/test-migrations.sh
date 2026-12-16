@@ -198,6 +198,54 @@ grep -Eq "removed_sessions=[1-9]" "$TMP_DIR/attr-upgraded.txt" || { echo "  ✗ 
 grep -q "^survivor: 停 server 一律用 PID 精準停$" "$TMP_DIR/attr-upgraded.txt" || { echo "  ✗ 升級後 durable 沒有被 stale prune 豁免"; grep survivor "$TMP_DIR/attr-upgraded.txt"; exit 1; }
 echo "  migration 17 已套用、標記列逐列相同，recall／brief 常駐約束／stale prune 與未降級的副本一致"
 
+echo "[migrations] (issue-52 SCN-007) recall_telemetry 升級到 migration 19，既有召回紀錄與分數不變"
+# 同一份資料做成兩個 home：一份降回 migration 19 之前（沒有 hit_refs、outcome_hits）再升級，另一份不動。
+TEL_HOME="$TMP_DIR/telemetry"
+TEL_TWIN="$TMP_DIR/telemetry-twin"
+mkdir -p "$TEL_HOME"
+tcli() { MEMORIA_HOME="$TEL_HOME" "$ROOT_DIR/cli" "$@"; }
+tcli init >/dev/null
+tcli remember "部署前先跑 smoke 測試" --project demo >/dev/null
+TEL_RID=$(tcli recall "smoke 測試" --project demo --json | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).meta.recall_id')
+tcli feedback "$TEL_RID" --signal explicit --score 0.8 >/dev/null
+tcli recall "沒有回報的召回" --project demo >/dev/null
+tel_rows() {
+    node -e "
+const D = require('$BSQ'); const db = new D(process.argv[1] + '/.memory/sessions.db', { readonly: true });
+for (const r of db.prepare('SELECT id, route_mode, hit_count, utility_score, outcome_kind FROM recall_telemetry ORDER BY created_at, id').all()) console.log(JSON.stringify(r));
+db.close();
+" "$1"
+}
+tel_rows "$TEL_HOME" > "$TMP_DIR/tel-rows-before.txt"
+[ "$(wc -l < "$TMP_DIR/tel-rows-before.txt")" -eq 2 ] || { echo "  ✗ fixture 應有 2 筆召回紀錄"; cat "$TMP_DIR/tel-rows-before.txt"; exit 1; }
+grep -q '"utility_score":0.8,"outcome_kind":"explicit"' "$TMP_DIR/tel-rows-before.txt" || { echo "  ✗ fixture 沒有回報分數"; cat "$TMP_DIR/tel-rows-before.txt"; exit 1; }
+cp -r "$TEL_HOME" "$TEL_TWIN"
+
+node -e "
+const D = require('$BSQ'); const db = new D('$TEL_HOME/.memory/sessions.db');
+const cols = db.prepare('PRAGMA table_info(recall_telemetry)').all().map((c) => c.name);
+for (const c of ['hit_refs', 'outcome_hits']) if (cols.includes(c)) db.exec('ALTER TABLE recall_telemetry DROP COLUMN ' + c);
+db.prepare('DELETE FROM schema_migrations WHERE id = 19').run();
+db.close();
+"
+tcli verify >/dev/null 2>&1 || true
+
+node -e "
+const D = require('$BSQ'); const db = new D('$TEL_HOME/.memory/sessions.db', { readonly: true });
+const cols = db.prepare('PRAGMA table_info(recall_telemetry)').all().map((c) => c.name);
+for (const c of ['hit_refs', 'outcome_hits']) if (!cols.includes(c)) { console.error('  ✗ 升級後 recall_telemetry 沒有 ' + c + ' 欄位: ' + cols); process.exit(1); }
+const applied = db.prepare('SELECT count(*) c FROM schema_migrations WHERE id = 19').get().c;
+const filled = db.prepare('SELECT count(*) c FROM recall_telemetry WHERE hit_refs IS NOT NULL OR outcome_hits IS NOT NULL').get().c;
+db.close();
+if (applied !== 1) { console.error('  ✗ migration 19 沒有記錄'); process.exit(1); }
+if (filled !== 0) { console.error('  ✗ 舊召回紀錄的新欄位應為 NULL，有 ' + filled + ' 筆不是'); process.exit(1); }
+"
+tel_rows "$TEL_HOME" > "$TMP_DIR/tel-rows-after.txt"
+diff -u "$TMP_DIR/tel-rows-before.txt" "$TMP_DIR/tel-rows-after.txt" || { echo "  ✗ 升級改動了既有召回紀錄"; exit 1; }
+tel_stats() { MEMORIA_HOME="$1" "$ROOT_DIR/cli" stats --json | node -pe 'JSON.stringify(JSON.parse(require("fs").readFileSync(0,"utf8")).data)'; }
+diff -u <(tel_stats "$TEL_TWIN") <(tel_stats "$TEL_HOME") || { echo "  ✗ 升級後 stats 與未降級的同一份資料不同"; exit 1; }
+echo "  migration 19 已套用、舊紀錄的分數逐列相同、新欄位為 NULL，stats 與未降級的副本一致"
+
 echo "[migrations] verify reports a damaged DB instead of dying on it (issue-14)"
 # A diagnostic that crashes on the thing it was asked to diagnose gives the operator one opaque line
 # and no way to tell which part is broken. `initDatabase` runs migrations, so a damaged file threw

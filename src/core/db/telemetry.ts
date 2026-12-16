@@ -37,7 +37,9 @@ export function logRecallTelemetry(
             utility_score REAL,
             outcome_kind TEXT,
             observed_at DATETIME,
-            query_text TEXT
+            query_text TEXT,
+            hit_refs TEXT,
+            outcome_hits TEXT
           );
           CREATE INDEX IF NOT EXISTS idx_recall_telemetry_created ON recall_telemetry(created_at);
           CREATE INDEX IF NOT EXISTS idx_recall_telemetry_route ON recall_telemetry(route_mode, created_at);

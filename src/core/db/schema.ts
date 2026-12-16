@@ -548,6 +548,18 @@ const MIGRATIONS: Migration[] = [
               );
             `)
         }
+    },
+    {
+        id: 19,
+        name: 'recall_telemetry_add_hit_refs',
+        up: (db) => {
+            // docs/issues/issue-52: which memories a recall returned (and which the semantic index
+            // alone found), and which ones its feedback named. JSON text, NULL on every row written
+            // before this, so a report can tell old rows apart instead of reading them as empty.
+            const cols = new Set((db.prepare('PRAGMA table_info(recall_telemetry)').all() as { name: string }[]).map((r) => r.name))
+            if (!cols.has('hit_refs')) db.exec(`ALTER TABLE recall_telemetry ADD COLUMN hit_refs TEXT`)
+            if (!cols.has('outcome_hits')) db.exec(`ALTER TABLE recall_telemetry ADD COLUMN outcome_hits TEXT`)
+        }
     }
 ]
 
@@ -646,7 +658,9 @@ export function initDatabase(dbPath: string): void {
         utility_score REAL,
         outcome_kind TEXT,
         observed_at DATETIME,
-        query_text TEXT
+        query_text TEXT,
+        hit_refs TEXT,
+        outcome_hits TEXT
       );
 
       CREATE TABLE IF NOT EXISTS memory_utility (
