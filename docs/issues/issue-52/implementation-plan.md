@@ -34,9 +34,10 @@
 
 ## 實作步驟
 
-1. 📝 **基準（SCN-001、SCN-002、SCN-006、SCN-007 的回歸前提）** — 在 `tests/` 新增 characterization test。固定的隔離資料根（含手寫筆記、git 促升記憶與一般 session），以 stub provider 跑 keyword 與 vector 兩種模式的 recall，斷言 JSON 輸出（去掉 `recall_id`、`latency_ms`、`meta.timestamp` 與隨時間衰減的 `score`）等於存檔的字面值；feedback 帶 hits 後，`memory_utility` 的列等於手算值。相依：無。
+1. ✅ **基準（SCN-001、SCN-002、SCN-006、SCN-007 的回歸前提）** — 在 `tests/` 新增 characterization test。固定的隔離資料根（含手寫筆記、git 促升記憶與一般 session），以 stub provider 跑 keyword 與 vector 兩種模式的 recall，斷言 JSON 輸出（去掉 `recall_id`、`latency_ms`、`meta.timestamp` 與隨時間衰減的 `score`）等於存檔的字面值；feedback 帶 hits 後，`memory_utility` 的列等於手算值。相依：無。
    - 完成判準：在未修改的程式碼上通過，且連跑 3 次結果相同。
    - 已知：GitNexus impact（2026-12-16，upstream）`logRecallTelemetry` 為 HIGH，影響 recall、createServer、createUiRouter、verifyVectorReadiness 共 4 個流程；`recordRecallOutcome` 為 LOW；`queryStats` 為 LOW。HIGH 已在建立本 issue 時告知使用者。
+   - 完成證據：✅ 2026-12-16。`tests/recall-telemetry.test.ts` 的 baseline 區塊有 3 個測試：keyword recall、vector recall（含一筆語意獨有命中）、feedback 對 `memory_utility` 與 `recall_telemetry` 的寫入。期望值是未修改程式碼的實際輸出，寫成字面值；比較的是 JSON 序列化後的結果，也就是 CLI `--json` 與 HTTP 實際送出的內容。語意召回用測試自建的假 helper（`MEMORIA_VECTOR_RECALL_CMD`），固定回傳一筆關鍵字查不到的決策，所以不需要 helper 的依賴，結果也固定。在未修改的程式碼上執行 `node --import tsx --test tests/recall-telemetry.test.ts` 連跑 3 次都是 pass 3、fail 0；`pnpm run check` 通過；`pnpm run test:unit` 為 76 pass、0 fail。
 2. 📝 **SCN-007：migration** — 先在 `scripts/test-migrations.sh` 斷言新欄位存在、舊列的分數讀得到，取得紅燈，再加 migration。相依：步驟 1。
    - 完成判準：`test-migrations.sh` 綠燈；步驟 1 的測試仍綠燈；不加旗標的 `stats --json` 在變更前後相同。
 3. 📝 **SCN-001、SCN-006：召回寫入命中組成** — 先寫斷言取得紅燈：vector 模式召回後 `hit_refs` 的 id 與 `vector_only` 等於預期字面值。再實作寫入。故障注入：讓寫入 `hit_refs` 拋錯，斷言 recall 仍回傳與基準相同的命中。相依：步驟 2。
