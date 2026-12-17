@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-17
+
 ### Added
 - **`memoria stats --effectiveness` says which recalled memories helped** (issue-52). Recall telemetry kept one score per recall, so it could not tell whether a useful hit came from the semantic index, or which kind of memory a useless recall returned. A recall now records the hits it returned, in order, marking those only the semantic index found (`recall_telemetry.hit_refs`), and `feedback --hits` records the named hits with their scores (`recall_telemetry.outcome_hits`). The report shows, over `--window` (default `P30D`): how many useful named hits (score ≥ 0.5) were semantic-only; per source — CLI notes, git `merge`/`release`/`commit_range`/`branch` summaries, other — how often it was returned and named useful; which sources zero-score recalls returned; and, all time, how many memories of each source were ever rated useful. Only explicit reports count, a note's two ids are one memory, rows written before this release are counted separately and left out, and an empty base prints `資料不足` (`null` in `--json`) rather than 0%. `--json` is supported, and `--effectiveness` together with `--zero-utility` is an error. Recall results, `feedback`, plain `stats` and the HTTP API are unchanged.
 
