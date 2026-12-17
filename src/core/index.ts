@@ -83,7 +83,6 @@ export {
     upsertMemoryAttributes,
     getMemoryAttributes,
     applyMemoryAttributes,
-    loadSupersededRefs,
     closeAllConnections
 } from './db/index.js'
 export { resolveRepositoryIdentity, normalizeRemoteUrl } from './git/identity.js'

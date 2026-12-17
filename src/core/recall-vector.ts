@@ -304,10 +304,16 @@ function mapNamesToRows(
           FROM events e JOIN sessions s ON s.id = e.session_id
           WHERE e.id = ? AND e.event_type = ?
         `)
-        const nodeSourceStmt = db.prepare('SELECT session_id FROM memory_node_sources WHERE node_id = ? ORDER BY created_at DESC LIMIT 1')
+        // A node stands for its newest source that is not excluded; only when all are, for an excluded one.
+        const nodeSourceStmt = db.prepare('SELECT session_id FROM memory_node_sources WHERE node_id = ? ORDER BY created_at DESC')
+        const nodeSession = (nodeId: string): string | undefined => {
+            const sources = (nodeSourceStmt.all(nodeId) as Array<{ session_id: string }>).map((row) => row.session_id)
+            return sources.find((id) => !excludeRefs.has(id)) ?? sources[0]
+        }
 
         // skill:<slug> entities carry the bridge's name slug, not an event id — build a slug map
-        // over recent SkillLearned events once, only if any skill: name is present.
+        // over recent SkillLearned events once, only if any skill: name is present. The newest event
+        // that is not excluded wins the slug, by the same rule as nodeSession.
         let skillBySlug: Map<string, { id: string; session_id: string; timestamp: string; content: string; project: string; scope: string }> | null = null
         const loadSkillMap = () => {
             if (skillBySlug) return skillBySlug
@@ -320,7 +326,8 @@ function mapNamesToRows(
             `).all() as Array<{ id: string; session_id: string; timestamp: string; content: string; project: string; scope: string }>
             for (const row of rows) {
                 const slug = bridgeSkillSlug(parseSkillEvent(row.content).skill_name.trim())
-                if (slug && !skillBySlug.has(slug)) skillBySlug.set(slug, row)
+                const held = skillBySlug.get(slug)
+                if (slug && (!held || (excludeRefs.has(held.id) && !excludeRefs.has(row.id)))) skillBySlug.set(slug, row)
             }
             return skillBySlug
         }
@@ -341,20 +348,13 @@ function mapNamesToRows(
             rows.push(row)
         }
 
-        const resolvesToExcluded = (prefix: string, ref: string): boolean => {
-            if (excludeRefs.size === 0) return false
-            const id = prefix === 'mem_node' ? (nodeSourceStmt.get(ref) as { session_id: string } | undefined)?.session_id
-                : prefix === 'skill' ? loadSkillMap().get(ref)?.id
-                    : ref
-            return id !== undefined && excludeRefs.has(id)
-        }
-
         let remaining = maxNames
         for (const name of names) {
             const sep = name.indexOf(':')
             const prefix = name.slice(0, Math.max(0, sep))
             const ref = name.slice(sep + 1)
-            if (sep > 0 && resolvesToExcluded(prefix, ref)) continue
+            const memoryId = prefix === 'mem_node' ? nodeSession(ref) : prefix === 'skill' ? loadSkillMap().get(ref)?.id : ref
+            if (memoryId !== undefined && excludeRefs.has(memoryId)) continue
             if (remaining-- <= 0) break
             if (sep <= 0) continue
 
@@ -372,9 +372,8 @@ function mapNamesToRows(
                 if (!e || !passesFilters(e.project, e.scope, e.timestamp)) continue
                 push({ type: 'skill', id: e.id, session_id: e.session_id, timestamp: e.timestamp, project: e.project, snippet: toSnippet(e.content), score: 0 })
             } else if (prefix === 'mem_node') {
-                const src = nodeSourceStmt.get(ref) as { session_id: string } | undefined
-                if (!src) continue
-                const s = sessionStmt.get(src.session_id) as { id: string; timestamp: string; project: string; scope: string; summary: string | null } | undefined
+                if (memoryId === undefined) continue
+                const s = sessionStmt.get(memoryId) as { id: string; timestamp: string; project: string; scope: string; summary: string | null } | undefined
                 if (!s || !passesFilters(s.project, s.scope, s.timestamp)) continue
                 const content = s.summary ?? ''
                 push({ type: 'session', id: s.id, session_id: s.id, timestamp: s.timestamp, project: s.project, snippet: toSnippet(content), score: 0, node_id: ref })
@@ -390,8 +389,9 @@ function mapNamesToRows(
  * RFC §6 degradation matrix. Never throws — every failure maps to a status the caller can route.
  * `candidates` is the same ranking before the top-k cut (up to topK × OVERFETCH_FACTOR rows), so
  * a caller that needs a deeper list (issue-34 refill) reuses this helper run instead of a second one.
- * `excludeRefs` (issue-53) never reach either list. The index still holds them, so the one helper run
- * asks for that many more rows — up to HELPER_MAX_ROWS, past which they can still crowd others out.
+ * `excludeRefs` (issue-53) never reach either list. The index still holds them, so when there are any the
+ * one helper run asks for all HELPER_MAX_ROWS rows (no slower: loading the model dominates). Their names
+ * can fill even that, and then still crowd out a memory only the semantic index finds.
  */
 export async function recallVector(
     dbPath: string,
@@ -408,8 +408,7 @@ export async function recallVector(
     const timeoutMs = Math.max(100, Number(process.env.MEMORIA_VECTOR_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS)
     try {
         const wanted = Math.max(1, topK) * OVERFETCH_FACTOR
-        // A session can sit in the index twice (session: and mem_node:), so allow two names per ref.
-        const asked = Math.max(wanted, Math.min(HELPER_MAX_ROWS, wanted + excludeRefs.size * 2))
+        const asked = excludeRefs.size > 0 ? Math.max(wanted, HELPER_MAX_ROWS) : wanted
         const { status, hits } = await runHelper(script, query, asked, timeoutMs)
         if (status !== 'ok') return { rows: [], candidates: [], status }
         const candidates = mapNamesToRows(dbPath, hits.map((h) => h.name), asked > wanted ? wanted : hits.length, excludeRefs, projectFilter, scopeFilter, afterDate)

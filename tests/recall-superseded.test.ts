@@ -38,10 +38,32 @@ class Fixture {
     }
 
     async supersede(label: string): Promise<void> {
-        const result = await this.core.rememberNote({
-            text: REPLACEMENT, project: 'alpha', supersedes: `note-${this.prints.get(label)}`
-        })
+        await this.supersedeRef(`note-${this.prints.get(label)}`)
+    }
+
+    async supersedeRef(ref: string): Promise<void> {
+        const result = await this.core.rememberNote({ text: REPLACEMENT, project: 'alpha', supersedes: ref })
         assert.ok(result.ok, result.error)
+    }
+
+    /** An imported session: unlike a note, superseding it marks one ref, not two. */
+    async imported(id: string, summary: string): Promise<void> {
+        const result = await this.core.remember({ id, project: 'alpha', summary, events: [] })
+        assert.ok(result.ok, result.error)
+    }
+
+    /** Every tree node whose source is `sessionId`, by the name the vector index gives it. */
+    nodes(sessionId: string): string[] {
+        return withDb(this.paths.dbPath, { readonly: true }, (db) => (db.prepare(
+            'SELECT node_id FROM memory_node_sources WHERE session_id = ? ORDER BY node_id'
+        ).all(sessionId) as Array<{ node_id: string }>).map((row) => `mem_node:${row.node_id}`))
+    }
+
+    /** Make `sessionId` one more source of the node, linked in `year` — before the ones it has. */
+    addOlderSource(node: string, sessionId: string, year: number): void {
+        withDb(this.paths.dbPath, (db) => db.prepare(
+            "INSERT INTO memory_node_sources (node_id, session_id, created_at) VALUES (?, ?, ?)"
+        ).run(node.slice('mem_node:'.length), sessionId, `${year}-01-01T00:00:00.000Z`))
     }
 
     session(label: string): string { return `session:note-${this.prints.get(label)}` }
@@ -52,17 +74,19 @@ class Fixture {
         return match ? `${this.labels.get(match[2])}${match[1] ? '.e' : '.s'}` : id
     }
 
-    /** A helper that answers with `names`, honouring topK, and logs every topK it was asked for. */
-    semantic(names: string[]): void {
+    /** A helper that answers with `names` and logs every topK it was asked for. It honours topK unless
+     *  `overrun`, which a replacement set through MEMORIA_VECTOR_RECALL_CMD may do. */
+    semantic(names: string[], overrun = false): void {
         const helper = path.join(this.home, 'fake-helper.mjs')
         writeFileSync(path.join(this.home, 'names.json'), JSON.stringify(names))
         writeFileSync(helper, `import { appendFileSync, readFileSync } from 'node:fs'
+const OVERRUN = ${overrun}
 let s = ''
 process.stdin.on('data', (d) => { s += d }).on('end', () => {
     const { topK } = JSON.parse(s)
     appendFileSync(new URL('./calls.log', import.meta.url), topK + '\\n')
     const names = JSON.parse(readFileSync(new URL('./names.json', import.meta.url), 'utf8'))
-    process.stdout.write(JSON.stringify({ hits: names.slice(0, Math.min(100, topK)).map((name, i) => ({ name, distance: i / 1000 })) }))
+    process.stdout.write(JSON.stringify({ hits: (OVERRUN ? names : names.slice(0, Math.min(100, topK))).map((name, i) => ({ name, distance: i / 1000 })) }))
 })
 `)
         rmSync(path.join(this.home, 'calls.log'), { force: true })
@@ -308,5 +332,91 @@ describe('SCN-007: meta describes the candidates that were left', () => {
     it('a text index left with nothing falls through to the literal scan, as when it matches nothing', async () => {
         const { hits } = await fx.recall('keyword', { query: 'pangolin 記錄' })
         assert.deepEqual(memories(fx, hits), ['weekly'])
+    })
+})
+
+describe('every kind of name the vector index holds is excluded through the memory it stands for', () => {
+    let fx: Fixture
+    before(async () => {
+        fx = new Fixture()
+        await fx.note('other', REPLACEMENT)
+        await fx.note('paraphrase', 'armored anteater headcount')
+        for (let n = 1; n <= 9; n += 1) {
+            await fx.imported(`s-old${n}`, `pangolin survey ${n}`)
+            await fx.supersedeRef(`s-old${n}`)
+        }
+    })
+    after(() => fx.dispose())
+
+    it('SCN-003: imported sessions, indexed under three names but superseded by one ref', async () => {
+        const names = Array.from({ length: 9 }, (_, i) => `s-old${i + 1}`).flatMap((id) => [`session:${id}`, ...fx.nodes(id)])
+        assert.equal(names.length, 27, 'premise: session + topic node + session node')
+        fx.semantic([...names, fx.event('paraphrase')])
+        const { hits, meta } = await fx.recall('vector', { top_k: 3 })
+        assert.deepEqual(memories(fx, hits), ['paraphrase'])
+        assert.equal(meta.vector_hits, 1)
+        assert.equal(fx.helperCalls().length, 1)
+    })
+
+    it('skipped names do not use up the rows read from the helper', async () => {
+        // top_k 1 reads 3 rows. Nine superseded node names first, then two unknown ones, then the hit.
+        const nodes = ['s-old1', 's-old2', 's-old3', 's-old4', 's-old5'].flatMap((id) => fx.nodes(id)).slice(0, 9)
+        fx.semantic([...nodes, 'session:gone1', 'session:gone2', fx.event('paraphrase')])
+        assert.deepEqual(memories(fx, (await fx.recall('vector', { top_k: 1 })).hits), ['paraphrase'])
+        // A third unknown name uses the last row, exactly as it would with nothing superseded.
+        fx.semantic([...nodes, 'session:gone1', 'session:gone2', 'session:gone3', fx.event('paraphrase')])
+        assert.deepEqual((await fx.recall('vector', { top_k: 1 })).hits, [])
+    })
+})
+
+describe('a name shared by a superseded memory and a live one leads to the live one', () => {
+    let fx: Fixture
+    before(async () => {
+        fx = new Fixture()
+        await fx.note('other', REPLACEMENT)
+        await fx.imported('s-live', 'armored anteater headcount')
+        await fx.imported('s-old', 'pangolin survey')
+        // recallTree follows three sources per node, newest first: all three are superseded here.
+        for (const id of ['s-old2', 's-old3']) await fx.imported(id, 'unrelated')
+        for (const node of fx.nodes('s-old')) {
+            fx.addOlderSource(node, 's-old2', 2022)
+            fx.addOlderSource(node, 's-old3', 2021)
+            fx.addOlderSource(node, 's-live', 2020)
+        }
+        for (const id of ['s-old', 's-old2', 's-old3']) await fx.supersedeRef(id)
+        for (const [id, at] of [['s-skill-live', '2026-01-01T00:00:00.000Z'], ['s-skill-old', '2026-02-01T00:00:00.000Z']]) {
+            const result = await fx.core.remember({
+                id, timestamp: at, project: 'alpha', summary: 'unrelated',
+                events: [{ id: `${id}-ev`, timestamp: at, type: 'SkillLearned', content: { skill_name: 'Counting Anteaters', category: 'general', success_rate: 0, pattern: '' } }]
+            })
+            assert.ok(result.ok, result.error)
+        }
+        await fx.supersedeRef('s-skill-old-ev')
+    })
+    after(() => fx.dispose())
+
+    it('tree node whose newest sources are superseded', async () => {
+        assert.deepEqual((await fx.recall('tree')).hits.map((hit) => hit.id), ['s-live'])
+    })
+    it('the same node found by the semantic index', async () => {
+        fx.semantic([fx.nodes('s-old')[0]])
+        assert.deepEqual((await fx.recall('vector')).hits.map((hit) => hit.id), ['s-live'])
+    })
+    it('a skill name whose newest event is superseded', async () => {
+        fx.semantic(['skill:counting_anteaters'])
+        assert.deepEqual((await fx.recall('vector')).hits.map((hit) => hit.id), ['s-skill-live-ev'])
+    })
+})
+
+describe('SCN-006: a helper that answers with more rows than asked is still read in full', () => {
+    let fx: Fixture
+    before(async () => {
+        fx = new Fixture()
+        await fx.note('paraphrase', 'armored anteater headcount')
+    })
+    after(() => fx.dispose())
+    it('with nothing superseded', async () => {
+        fx.semantic(['session:gone1', 'session:gone2', 'session:gone3', fx.event('paraphrase')], true)
+        assert.deepEqual(memories(fx, (await fx.recall('vector', { top_k: 1 })).hits), ['paraphrase'])
     })
 })
