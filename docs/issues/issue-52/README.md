@@ -25,6 +25,10 @@
 
 召回的排序、`route_mode`、預設模式、skill 指引、git 摘要的促升規則與 BRIEF 都不變。要不要改語意召回預設或促升規則，等資料累積後另開 issue 決定。
 
+## 現況
+
+**現行 review**: review-4eaedb3.md
+
 ## 涉及檔案
 
 ```text
@@ -125,6 +129,7 @@ Feature: 從召回紀錄看出語意召回與各來源記憶的實際貢獻
 | TBD-1 | SCN-001 到 SCN-007 的可觀察細節：有用門檻 0.5、旗標名 --effectiveness、預設期間 P30D、來源分組方式、只做 CLI 不加 HTTP | 已解決：2026-12-16 使用者照建議核准五項 | 未核准前所有 Scenario 都不能實作 |
 | TBD-2 | BRIEF.md 的效果要不要量測、怎麼量測。2026-12-16 使用者決定不納入本 issue；目前沒有可靠的觀測點，要量只能讓 agent 主動回報用到哪一條，會增加每個 session 的負擔 | 待確認 | 不影響本 issue 的 Scenario；決定要做時另開 issue |
 | TBD-3 | 累積多少資料之後，再決定語意召回預設與 git 摘要促升規則；屆時另開 issue | 待確認 | 不影響本 issue 的 Scenario |
+| TBD-4 | SCN-004 列了 git 的 tag 組，但 `summary_type` 只有 commit_range／branch／merge／release，tag 產生的摘要是 release | 已解決：2026-12-17 tag 併入 release，另加摘要已刪除時才出現的 `git:unknown`；review-4eaedb3 判定不改變條件、動作與結果，原核准有效 | 報告沒有獨立的 tag 組 |
 
 ## Timeline
 
@@ -133,9 +138,10 @@ Feature: 從召回紀錄看出語意召回與各來源記憶的實際貢獻
 | 2026-12-16 | 建立；使用者選擇只補量測，BRIEF 量測不納入（TBD-2） |
 | 2026-12-16 | 核准 SCN-001～SCN-007（TBD-1） |
 | 2026-12-17 | 步驟 1～6 完成：migration 19、`hit_refs`／`outcome_hits` 寫入、`stats --effectiveness`、回歸與文件；SCN-004 的 tag 組依實際 `summary_type` 併入 release（見實作計畫步驟 5）；狀態改為待審查 |
+| 2026-12-17 | 獨立審查 review-4eaedb3 判 PASS（無 MUST FIX／SHOULD FIX，NICE TO HAVE 5 項）；狀態改為審查通過 |
 
 ---
 **建立日期**: 2026-12-16  
 **分級**: Medium（migration 加 2 欄 + 遙測寫入 + stats 新旗標 + 文件；零新依賴，不新增命令）  
 **風險**: Medium — recall 是共用核心路徑，承諾只加欄位、既有輸出不變\
-**狀態**: 待審查
+**狀態**: 審查通過（review-4eaedb3）
