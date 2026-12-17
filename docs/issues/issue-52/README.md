@@ -27,7 +27,7 @@
 
 ## 現況
 
-**現行 review**: review-4eaedb3.md
+**現行 review**: review-4cee12b.md
 
 ## 涉及檔案
 
@@ -139,9 +139,10 @@ Feature: 從召回紀錄看出語意召回與各來源記憶的實際貢獻
 | 2026-12-16 | 核准 SCN-001～SCN-007（TBD-1） |
 | 2026-12-17 | 步驟 1～6 完成：migration 19、`hit_refs`／`outcome_hits` 寫入、`stats --effectiveness`、回歸與文件；SCN-004 的 tag 組依實際 `summary_type` 併入 release（見實作計畫步驟 5）；狀態改為待審查 |
 | 2026-12-17 | 獨立審查 review-4eaedb3 判 PASS（無 MUST FIX／SHOULD FIX，NICE TO HAVE 5 項）；狀態改為審查通過 |
+| 2026-12-17 | 使用者選擇處理 review-4eaedb3 的 NICE TO HAVE 3、5（只改文件，4cee12b）；增量覆審 review-4cee12b 判 PASS |
 
 ---
 **建立日期**: 2026-12-16  
 **分級**: Medium（migration 加 2 欄 + 遙測寫入 + stats 新旗標 + 文件；零新依賴，不新增命令）  
 **風險**: Medium — recall 是共用核心路徑，承諾只加欄位、既有輸出不變\
-**狀態**: 審查通過（review-4eaedb3）
+**狀態**: 審查通過（review-4cee12b）
