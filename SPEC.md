@@ -15,7 +15,7 @@ Local UI and complete setup/onboarding notes verified: 2026-10-26 against the is
   - `source add/list`, `wiki build/file-query/lint`
   - `serve`, `preflight`, `setup` (`--scope global|project`, `--agent claude-code|codex|both|none`, `--vector`/`--no-vector`, `--yes`, `--interactive`; see *Setup and agent wiring* below)
   - `service install/start/stop/status/uninstall`, `adapter claude-code/codex/antigravity`
-  - `stats` (`--zero-utility`)
+  - `stats` (`--zero-utility`, `--effectiveness`)
   - `doctor`
   - `verify` (`--json`)
   - `index build`
