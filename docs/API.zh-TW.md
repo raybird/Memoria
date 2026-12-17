@@ -83,11 +83,13 @@ recall 的 meta 另有兩個欄位說明查得少的原因，各自只在適用�
   但沒有提供任何記憶給結果。這件事要看 `vector_hits`，不要看 `route_mode`：這時的標籤是 `keyword`，
   和沒有要求語意路由的召回一樣。降級（`vector_unavailable`、`vector_timeout`）時沒有這個欄位，因為 `route_mode`
   已經說明了原因。
-- 被取代的記憶在各路由取 `top_k` 之前就排除，名額由現行記憶補上；`route_mode`、`fallback_used` 與
-  `vector_hits` 也只依現行記憶計算（issue-53）。仍有一個限制：helper 一次最多回 100 筆，`top_k` 約 34
-  以上時，被取代的記憶仍可能擠掉只靠語意索引找得到的記憶。
 - `project_known`：帶 `project` 過濾時，這個 project 有沒有任何記憶。`false` 且 0 筆表示名稱錯了或沒有
   登記，不是沒有相關記憶。檢查本身失敗時不放這個欄位，recall 照常回傳。
+
+被取代的記憶在各路由取 `top_k` 之前就排除，名額由現行記憶補上；`route_mode`、`fallback_used` 與
+`vector_hits` 也只依現行記憶計算（issue-53）。仍有一個限制：helper 一次最多回索引裡的 100 筆，一則記憶
+可能佔其中數筆。被取代的記憶佔滿這 100 筆時，只靠語意索引找得到的記憶仍可能沒有回傳。`top_k` 越大，
+餘額越少，約 34 以上就沒有餘額。
 
 資料根還沒有資料庫（`data: []`、`confidence: 0`），或查詢太短而略過（`route_mode: "skipped"`）時，
 兩個欄位都不會出現。

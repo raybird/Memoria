@@ -76,7 +76,7 @@ matched — `confidence` is `0`), or `unavailable` (the top hit came from the se
 match quality is not measurable — `confidence` is `null`, which means "cannot judge", not "poor
 match"). Only the opt-in vector route ever produces `null`.
 
-These recall meta fields say why a recall found little. Each is present only when it applies:
+Two recall meta fields say why a recall found little. Each is present only when it applies:
 
 - `vector_hits`: in `mode:"vector"` when the helper answered, how many memories the semantic route
   contributed before fusion. It counts in the unit of `data`: a note's session and event rows count
@@ -86,13 +86,15 @@ These recall meta fields say why a recall found little. Each is present only whe
   `vector_hits`, not from `route_mode`: that answer is labelled `keyword`, the same as a recall that
   never asked for the semantic route. A degraded route (`vector_unavailable`, `vector_timeout`) omits it, since `route_mode`
   already names the cause.
-- Superseded memories are left out before the routes pick their `top_k`, so live ones fill the result
-  and `route_mode`, `fallback_used` and `vector_hits` describe live candidates only (issue-53). One
-  limit remains: the helper returns at most 100 rows per query, so at a `top_k` of about 34 or more,
-  superseded rows can still crowd out a memory that only the semantic index finds.
 - `project_known`: with a `project` filter, whether that project has any memory at all. `false` with
   zero hits means the name is wrong or unregistered, not that nothing relevant exists. It is omitted
   if the check itself fails; recall still answers.
+
+Superseded memories are left out before the routes pick their `top_k`, so live ones fill the result and
+`route_mode`, `fallback_used` and `vector_hits` describe live candidates only (issue-53). One limit
+remains: the helper returns at most 100 index rows per query, and a memory can hold several of them. When
+superseded memories fill those rows, one that only the semantic index finds can still be missing. A larger
+`top_k` leaves less room; from about 34 on there is none to spare.
 
 Neither field appears when the data root has no database yet (`data: []`, `confidence: 0`) or when
 the query is too trivial to run (`route_mode: "skipped"`).
