@@ -27,6 +27,7 @@ memoria recall "..." --include-superseded          # Include replaced versions
 memoria export --redact                  # Code-name known entities in private memories
 memoria stats [--json]                 # Statistics
 memoria stats --zero-utility [--window P30D] [--limit 20] [--json]  # Recalls reported useless or with no hits
+memoria stats --effectiveness [--window P30D] [--json]  # Useful hits found only semantically, and useful rate per memory source
 memoria doctor [--json]                # Local health check
 memoria verify [--json]                # Full verification
 memoria index build [--json]           # Incremental tree-index rebuild

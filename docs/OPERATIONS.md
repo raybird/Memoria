@@ -1,6 +1,6 @@
 # Operations Guide
 
-Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27; HTTP server exposure (bind address, `--host`, `MEMORIA_HOST`, the `::1` limitation) against the issue-50 source on 2026-12-11, and its browser cross-origin and DNS-rebinding guard against the issue-51 source on 2026-12-11.
+Last verified: 2026-11-10 against the issue-32 source and CLI help for brief, markers (including `--verify`) and migration 17; vector recovery last checked against v1.31.1, with `remember`'s gap hint checked against the issue-37 source and the scan-lag scope against the issue-38 source on 2026-11-26; utility-weighted retention for notes against the issue-40 source on 2026-11-27; HTTP server exposure (bind address, `--host`, `MEMORIA_HOST`, the `::1` limitation) against the issue-50 source on 2026-12-11, and its browser cross-origin and DNS-rebinding guard against the issue-51 source on 2026-12-11; `stats --effectiveness` and migration 19 against the issue-52 source on 2026-12-17.
 
 ## Runtime Health Commands
 
@@ -318,6 +318,23 @@ It lists recalls reported with utility 0 or that found nothing; skipped queries 
 ```
 
 The text is masked with the same best-effort patterns as git summaries and capped at 200 characters, in `recall_telemetry.query_text`, and it appears in `GET /v1/telemetry/recall` rows. Turning the setting off stops new writes; rows already written keep their text, and no command clears them yet.
+
+To see which recalled memories helped, by how they were found and where they came from (issue-52):
+
+```bash
+./cli stats --effectiveness --window P30D
+```
+
+A recall now records the memories it returned, in order, and marks the ones only the semantic index found (`recall_telemetry.hit_refs`); a `feedback` that names hits records them with their scores (`recall_telemetry.outcome_hits`, rewritten on every report and `NULL` when a report names none). The report reads those two columns:
+
+- **Sample**: recalls in the window (adaptive-gate skips excluded), how many carry a composition, and how many are older rows without one. Older rows are counted and left out of every figure — they cannot say what they returned.
+- **Semantic contribution**: named hits scoring at least 0.5, and how many of them only the semantic index found. This is the figure `routeUtility` cannot give, because the skill sends every recall with `--mode vector` and the keyword route then sees a different set of queries.
+- **Sources**: per source (`note`, `git:merge`, `git:release`, `git:commit_range`, `git:branch`, `other`; `git:unknown` when a promoted summary is gone), how often it was returned, how often in explicitly reported recalls, how often named useful, and the rate. Only explicit reports count; the adapter's reuse proxy is left out. A note's `note-`/`noteev-` pair is one memory. Also: which sources the zero-score recalls returned.
+- **Coverage**, all time: per source, the recallable memories whose explicit utility averages at least 0.5, out of all recallable memories of that source.
+
+A rate whose base is empty prints `資料不足` in the listing and `null` in `--json`, never 0%. `--effectiveness` and `--zero-utility` are separate reports and refuse to run together. There is no HTTP endpoint for it, and `GET /v1/telemetry/recall` rows do not carry the two columns.
+
+- **Migration 19 adds `recall_telemetry.hit_refs` and `recall_telemetry.outcome_hits`** (nullable `TEXT`, JSON) the first time a writable open meets an older database. Existing rows keep their scores and get `NULL` in both, which is what makes them "older rows" above. An older runtime can still read and write the upgraded file; it ignores the columns.
 
 ## Semantic Recall Operations (optional)
 

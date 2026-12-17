@@ -27,6 +27,7 @@ memoria recall "..." --include-superseded          # 一併顯示被取代的版
 memoria export --redact                  # 對 private 記憶中的已知實體代稱化
 memoria stats [--json]                 # 統計
 memoria stats --zero-utility [--window P30D] [--limit 20] [--json]  # 列出回報無用或零命中的召回
+memoria stats --effectiveness [--window P30D] [--json]  # 有用的命中有幾筆只靠語意找到，以及各來源記憶的有用率
 memoria doctor [--json]                # 本地健康檢查
 memoria verify [--json]                # 完整驗證
 memoria index build [--json]           # 增量重建 tree index

@@ -64,8 +64,12 @@
      - CLI：`stats --effectiveness`，與 `--zero-utility` 共用 `--window`（預設 P30D）與 `--json`；兩個旗標同時給時報錯並指出兩個旗標名稱；`--window` 格式錯誤時報錯。分母為 0 的比率印「資料不足」。`test-cli-memory.sh` 新增段落 R：空資料根時語意貢獻印資料不足、整份輸出沒有百分比；兩次 keyword 召回（一次 0.9 並指名、一次 0 分）後，JSON 的樣本、語意貢獻、note 來源、零分召回與歷來覆蓋等於手算值，人讀輸出含五行指定文字；兩個旗標同時給與 `--window 30` 都失敗。這一段是在 core 與 CLI 實作之後才寫的，紅燈來自上面的單元測試，CLI 層沒有獨立的紅燈。第一次執行時查詢「SQLite」只有一個詞，被 adaptive gate 略過，前提斷言擋下；改用「資料庫改用 SQLite」後整支 exit 0。
      - 真實資料的檢查：把本機 `sessions.db` 複製到 scratchpad 後跑報告，0.1 秒完成。期間內 175 次召回都是舊紀錄（本機裝的仍是 main 版），歷來覆蓋為 note 99／584、git:merge 46／1326、git:release 18／314、git:commit_range 15／246、git:branch 1／10，手寫筆記 584 筆與建立 issue 時的分析一致。
      - `pnpm run check` 通過。
-6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp 組，本機依地雷 M-4 清掉 `LIBSQL_URL` 等變數。更新文件：`docs/CLI.md`、`docs/CLI.zh-TW.md`（新旗標）；`docs/OPERATIONS.md`（migration 與兩個新欄位）；`docs/agents/architecture.md`（遙測記錄的內容）；`AGENTS.md`（MemoriaCore API 清單加 `recallEffectiveness`）。相依：步驟 2 到 5。
+6. ✅ **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp 組，本機依地雷 M-4 清掉 `LIBSQL_URL` 等變數。更新文件：`docs/CLI.md`、`docs/CLI.zh-TW.md`（新旗標）；`docs/OPERATIONS.md`（migration 與兩個新欄位）；`docs/agents/architecture.md`（遙測記錄的內容）；`AGENTS.md`（MemoriaCore API 清單加 `recallEffectiveness`）。相依：步驟 2 到 5。
    - 完成判準：上述測試全綠；文件與實作一致；commit 前跑 `detect_changes`，只影響預期的 symbol。
+   - 完成證據：✅ 2026-12-17。
+     - 回歸：以 `unset LIBSQL_URL MEMORIA_EMBED_PROVIDER MEMORIA_VECTOR_TIMEOUT_MS MEMORIA_VECTOR_RECALL_CMD MEMORIA_HOME MEMORIA_DB_PATH MEMORIA_SESSIONS_PATH MEMORIA_CONFIG_PATH`（地雷 M-4）依序執行靜態檢查 `check`、`build`、`node dist/cli.mjs --help`、`test:unit`（tests 86、pass 86、fail 0；步驟 1 時為 76）、`bash -n install.sh`、`release:docs-check`，以及 core 組 10 支、adapters 組 5 支、http-mcp 組 5 支，全部 exit 0。執行時間 1 秒的幾支（memory-browser、ui-http、adapter-runtime、utility-shadow）逐一看過結尾，都印出 PASS 或 ok，不是提早跳過。wiki、repo 兩組沒有跑：本 issue 沒有動 wiki 與 git 掃描的程式，git 促升只在報告時以 id 讀取 `git_summaries`。
+     - 文件：`docs/CLI.md`、`docs/CLI.zh-TW.md` 加 `stats --effectiveness` 一行；`docs/OPERATIONS.md` 在 `--zero-utility` 之後說明兩個新欄位、報告各段的定義、資料不足、與 `--zero-utility` 互斥、沒有 HTTP 端點，並記 migration 19，「Last verified」補上本 issue；`docs/agents/architecture.md` 的 UFL 段補上兩欄的寫入方式、失敗只丟組成不丟 `recall_id`、來源在報告時分類；`AGENTS.md` 的 MemoriaCore API 加 `recallEffectiveness`；`CHANGELOG.md` 的 Unreleased 加 Added 與 Compatibility 各一條。改完文件後重跑 `release:docs-check` 通過。
+     - 變更範圍：GitNexus 在 worktree 內回 0 筆變更不能當證據（見本機記憶），改用 `git diff --stat main` 核對。`src/` 只動了 `cli/commands/stats.ts`、`core/db/schema.ts`、`core/db/telemetry.ts`、`core/memoria.ts`、`core/types.ts`，加上兩個 barrel（`core/index.ts`、`core/db/index.ts`）各改一行匯出，README 的「涉及檔案」沒列這兩個 barrel；`recall-vector.ts`、`db/git-promote.ts`、`skills/` 沒有變動。`/v1/telemetry/recall` 的 SELECT 沒有改，HTTP 回應不變。
 
 ## 測試策略
 
@@ -83,8 +87,8 @@
 
 - [x] 所有 Scenario 已核准（2026-12-16）
 - [x] 改 symbol 前跑 GitNexus impact，HIGH 已告知
-- [ ] 不新增依賴、不新增命令、不改 CLI 命令名
-- [ ] migration 只加欄位，舊 DB 可讀
-- [ ] recall、feedback 與不加旗標的 stats 輸出不變
-- [ ] 常青文件與 `.zh-TW.md` 同步
-- [ ] commit 前跑 `detect_changes`
+- [x] 不新增依賴、不新增命令、不改 CLI 命令名
+- [x] migration 只加欄位，舊 DB 可讀
+- [x] recall、feedback 與不加旗標的 stats 輸出不變
+- [x] 常青文件與 `.zh-TW.md` 同步
+- [x] commit 前核對變更範圍（worktree 內以 `git diff --stat main` 代替 `detect_changes`）

@@ -208,6 +208,7 @@ All business logic lives in `src/core/`; CLI, HTTP server and SDK share that cor
 - `health()` – verify DB + dirs
 - `stats()` – session/event/skill counts
 - `recallTelemetry({ window, limit, zeroUtility })` – raw recall routing telemetry rows; `zeroUtility` keeps only recalls reported useless or with no hits
+- `recallEffectiveness({ window })` – which recalled memories helped (issue-52): useful named hits found only semantically, returned/useful counts per memory source, all-time coverage; reads `recall_telemetry.hit_refs`/`outcome_hits`, rows without them counted as legacy; CLI `stats --effectiveness` only
 - `governanceReview({ project, scope, limit })` – deterministic governance candidate review
 - `repoAdd(input)` / `repoList()` / `repoStatus(ref)` / `repoRelocate(ref, path)` / `repoRemove(ref, opts)` – git repository registry (read-only observation; fingerprint identity)
 - `repoSync(ref, opts)` – incremental scan → events → deterministic summaries → promotion (`dryRun` writes nothing; serialized per repository in-process and, through a lease in `git_sync_leases`, across processes — `repository_sync_busy` after `MEMORIA_REPO_SYNC_WAIT_MS`)
