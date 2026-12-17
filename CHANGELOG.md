@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Superseded memories no longer use up recall slots** (issue-53). Each route picked its `top_k` first and dropped superseded memories afterwards, leaving the freed slots empty, so the more often a topic was updated the less recall returned, down to nothing at all. All four modes now leave superseded memories out before picking, and live ones fill the result. Measured on a real database with 120 queries at `top_k` 5, answers cut short went from 14 to 0 (`keyword`), 13 to 0 (`hybrid`) and 16 to 0 (`vector`), and no answer got shorter. This covers the CLI, HTTP, SDK, the local UI's search and `wiki file-query`. Known limit: the semantic helper returns at most 100 rows per query, so at a `top_k` of about 34 or more (the UI search uses 50) a memory only the semantic index finds can still be crowded out.
+
+### Compatibility and upgrade
+- When superseded memories match a query, the other hits can change order or be replaced by better-ranked live ones, and a `keyword` query whose index matches were all superseded now falls back to the literal scan and may return weaker hits instead of none. With `--include-superseded`, or with nothing superseded, results are the same as before.
+- `route_mode` and `fallback_used` now describe live candidates only: a vector recall whose lexical matches were all superseded reads `vector`, not `hybrid_vector`. Per-route figures in `routeUtility` are therefore not directly comparable across this upgrade.
+- No migration, and the semantic helper is unchanged, so there is no need to rerun `memoria setup --vector`.
+
 ## [3.1.0] - 2026-12-17
 
 ### Added

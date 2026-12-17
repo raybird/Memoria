@@ -2,7 +2,7 @@
 
 **English** ｜ [繁體中文](API.zh-TW.md) · [README](../README.md)
 
-Last verified: 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11; the refused requests against the issue-51 source on 2026-12-11.
+Last verified: 2026-12-17 against the issue-53 source (recall meta and superseded memories); 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11; the refused requests against the issue-51 source on 2026-12-11.
 
 This is the local HTTP interface. See the [Install Guide](INSTALL.md) for startup and background service options.
 
@@ -76,16 +76,20 @@ matched — `confidence` is `0`), or `unavailable` (the top hit came from the se
 match quality is not measurable — `confidence` is `null`, which means "cannot judge", not "poor
 match"). Only the opt-in vector route ever produces `null`.
 
-Two recall meta fields say why a recall found little. Each is present only when it applies:
+These recall meta fields say why a recall found little. Each is present only when it applies:
 
 - `vector_hits`: in `mode:"vector"` when the helper answered, how many memories the semantic route
   contributed before fusion. It counts in the unit of `data`: a note's session and event rows count
   once, superseded memories are left out unless `include_superseded` is set, and after a refill
   (a collapsed note pair left fewer than `top_k`) it counts the deeper `2 × top_k` window that pass
   used. `0` means the semantic query ran but contributed no memory to the result. Read that from
-  `vector_hits`, not from `route_mode`: the route label is decided before superseded memories are
-  dropped, so `0` can come with any of the vector-mode labels that are not a degradation. A degraded route (`vector_unavailable`, `vector_timeout`) omits it, since `route_mode`
+  `vector_hits`, not from `route_mode`: that answer is labelled `keyword`, the same as a recall that
+  never asked for the semantic route. A degraded route (`vector_unavailable`, `vector_timeout`) omits it, since `route_mode`
   already names the cause.
+- Superseded memories are left out before the routes pick their `top_k`, so live ones fill the result
+  and `route_mode`, `fallback_used` and `vector_hits` describe live candidates only (issue-53). One
+  limit remains: the helper returns at most 100 rows per query, so at a `top_k` of about 34 or more,
+  superseded rows can still crowd out a memory that only the semantic index finds.
 - `project_known`: with a `project` filter, whether that project has any memory at all. `false` with
   zero hits means the name is wrong or unregistered, not that nothing relevant exists. It is omitted
   if the check itself fails; recall still answers.

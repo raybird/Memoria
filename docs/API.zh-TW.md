@@ -2,7 +2,7 @@
 
 [English](API.md) ｜ **繁體中文** · [README](../README.zh-TW.md)
 
-最後驗證：2026-11-26，對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查；啟動說明的監聽位址於 2026-12-11 對照 issue-50 原始碼；會拒絕的請求於 2026-12-11 對照 issue-51 原始碼。
+最後驗證：2026-12-17，對照 issue-53 原始碼（recall meta 與被取代的記憶）；2026-11-26 對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查；啟動說明的監聽位址於 2026-12-11 對照 issue-50 原始碼；會拒絕的請求於 2026-12-11 對照 issue-51 原始碼。
 
 這是本地 HTTP 介面；啟動與背景服務設定見 [安裝指南](INSTALL.md)。
 
@@ -80,9 +80,12 @@ recall 的 meta 另有兩個欄位說明查得少的原因，各自只在適用�
 - `vector_hits`：`mode:"vector"` 且 helper 有回應時，語意路由在融合前提供了幾則記憶。計算單位和 `data`
   相同：一則筆記的 session 與 event 兩列算一則，被取代的記憶不算（帶 `include_superseded` 時才算）；
   觸發補位（合併成對筆記後不足 `top_k`）時，算的是那一輪用的 `2 × top_k` 視窗。`0` 表示語意查詢跑了
-  但沒有提供任何記憶給結果。這件事要看 `vector_hits`，不要看 `route_mode`：路由標籤是在去掉被取代的記憶
-  之前決定的，所以 `0` 可能搭配任何一個不屬於降級的 vector 模式標籤。降級（`vector_unavailable`、`vector_timeout`）時沒有這個欄位，因為 `route_mode`
+  但沒有提供任何記憶給結果。這件事要看 `vector_hits`，不要看 `route_mode`：這時的標籤是 `keyword`，
+  和沒有要求語意路由的召回一樣。降級（`vector_unavailable`、`vector_timeout`）時沒有這個欄位，因為 `route_mode`
   已經說明了原因。
+- 被取代的記憶在各路由取 `top_k` 之前就排除，名額由現行記憶補上；`route_mode`、`fallback_used` 與
+  `vector_hits` 也只依現行記憶計算（issue-53）。仍有一個限制：helper 一次最多回 100 筆，`top_k` 約 34
+  以上時，被取代的記憶仍可能擠掉只靠語意索引找得到的記憶。
 - `project_known`：帶 `project` 過濾時，這個 project 有沒有任何記憶。`false` 且 0 筆表示名稱錯了或沒有
   登記，不是沒有相關記憶。檢查本身失敗時不放這個欄位，recall 照常回傳。
 

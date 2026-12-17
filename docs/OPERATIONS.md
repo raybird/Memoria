@@ -225,7 +225,7 @@ git-promoted decision, use `mark` with a ref from `recall --json`:
 | marker | effect | escape hatch |
 |---|---|---|
 | `--durable` | recall undoes time-decay; `prune --stale-days` spares it; `brief` pins it outside the recency/size limits | `--episodic` marks it explicitly time-bound |
-| `--supersedes <ref>` | the old memory stops appearing in recall and brief | `recall --include-superseded`; `export` never filters |
+| `--supersedes <ref>` | the old memory stops appearing in recall and brief, and takes no recall slot (issue-53) | `recall --include-superseded`; `export` never filters |
 | `--sensitivity private` | `export --redact` code-names known entities inside it | — |
 | `--verify "<command>"` | recall and `brief` show `截至 <date>；據以行動前先跑 <command>` under it; Memoria never runs the command | `--supersedes` with a fresh snapshot replaces it |
 
