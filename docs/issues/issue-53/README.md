@@ -32,7 +32,7 @@ issue-34 的 TBD-1 在 2026-11-25 決定「superseded 造成的不足不補」�
 
 ## 現況
 
-**現行 review**: review-34d098d.md
+**現行 review**: review-5fde240.md
 
 ## 快速導覽
 
@@ -161,6 +161,7 @@ Feature: 被取代的記憶不佔召回名額
 | TBD-2 | SCN-007：route_mode 與 fallback_used 改依排除後的候選決定，文件目前寫的是「剔除前決定」。升級前後的 routeUtility 分組讀數會有一個斷點 | 已解決：2026-12-17 使用者照建議接受，斷點寫進 CHANGELOG | SCN-007 |
 | TBD-3 | helper 一次最多回 100 筆，本 issue 不改這個上限。top_k 較大（約 34 以上，含固定取 50 的 UI 搜尋）時，沒有多餘額度替被取代的記憶補位，只靠語意找得到的記憶仍可能少給 | 已解決：2026-12-17 使用者照建議接受為已知限制，寫進常青文件 | SCN-003 只保證總需求在 100 筆以內 |
 | TBD-4 | review-34d098d SF-3：TBD-3 的限制不只發生在 top_k 約 34 以上。被取代的記憶在索引裡佔滿 100 筆時，任何 top_k 都可能少給只靠語意找得到的記憶；34 只是完全沒有餘額的起點 | 已解決：2026-12-17 常青文件與 CHANGELOG 照實際條件改寫。上限仍是 TBD-3 接受的 100 筆，SCN-003 的保證範圍不變 | SCN-003 |
+| TBD-5 | review-5fde240 的兩項 NICE TO HAVE：NH-4 API 文件新段落的位置讓後一句「兩個欄位都不會出現」的指涉不清楚；NH-5 保存的 review-34d098d 第 113 行少一個「我」字 | 待決定：現在修正會讓 PASS 失效、需要再次覆審；不修則記錄於此 | 不影響任何 Scenario |
 
 ## Timeline
 
@@ -170,6 +171,7 @@ Feature: 被取代的記憶不佔召回名額
 | 2026-12-17 | 核准 SCN-001～SCN-008，TBD-1～TBD-3 照建議 |
 | 2026-12-17 | 步驟 1～4 完成，待獨立審查 |
 | 2026-12-17 | 獨立審查 review-34d098d 判 RETURN TO execute-task（MUST FIX 1 項、SHOULD FIX 3 項、NICE TO HAVE 3 項），全部處理 |
+| 2026-12-17 | 增量覆審 review-5fde240 判 PASS（MUST FIX 與 SHOULD FIX 皆無，NICE TO HAVE 2 項），待使用者同意合併 |
 
 ---
 **建立日期**: 2026-12-17  
