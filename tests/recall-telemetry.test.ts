@@ -134,3 +134,87 @@ describe('baseline: recall and feedback output stay as they were', () => {
         assert.deepEqual(telemetry, { utility_score: 0.9, outcome_kind: 'explicit' })
     })
 })
+
+function telemetryRow(dbPath: string, recallId: string): Record<string, unknown> {
+    return withDb(dbPath, { readonly: true }, (db) => ({
+        ...(db.prepare('SELECT hit_refs, outcome_hits FROM recall_telemetry WHERE id = ?').get(recallId) as object)
+    }))
+}
+
+describe('SCN-001: a recall records which memories it returned and how they were found', () => {
+    let fx: Fixture
+    before(async () => { fx = await seed() })
+    after(() => {
+        useNoVector()
+        closeAllConnections()
+        rmSync(fx.home, { recursive: true, force: true })
+    })
+
+    it('vector recall marks the semantic-only hit, in returned order', async () => {
+        useFakeVectorHelper(fx.home)
+        const result = await fx.core.recall({ query: 'smoke 測試', top_k: 5, mode: 'vector' })
+        const refs = JSON.parse(telemetryRow(fx.dbPath, result.meta.recall_id as string).hit_refs as string)
+        assert.deepEqual(refs, [
+            { id: `note-${SMOKE}`, vector_only: false },
+            { id: `noteev-${SQLITE}`, vector_only: true }
+        ])
+    })
+
+    it('keyword recall marks nothing as semantic-only', async () => {
+        useNoVector()
+        const result = await fx.core.recall({ query: 'smoke 測試', top_k: 5, mode: 'keyword' })
+        const refs = JSON.parse(telemetryRow(fx.dbPath, result.meta.recall_id as string).hit_refs as string)
+        assert.deepEqual(refs, [{ id: `note-${SMOKE}`, vector_only: false }])
+    })
+
+    it('a recall that finds nothing records an empty list, not a missing one', async () => {
+        useNoVector()
+        const result = await fx.core.recall({ query: '完全不存在的查詢字詞', top_k: 5, mode: 'keyword' })
+        assert.deepEqual(result.data, [])
+        assert.equal(telemetryRow(fx.dbPath, result.meta.recall_id as string).hit_refs, '[]')
+    })
+})
+
+describe('SCN-006: a failed hit_refs write leaves recall as it was', () => {
+    let fx: Fixture
+    before(async () => {
+        fx = await seed()
+        // Warm up once so the telemetry table exists, then make every write of hit_refs fail.
+        useNoVector()
+        await fx.core.recall({ query: 'smoke 測試', top_k: 5, mode: 'keyword' })
+        withDb(fx.dbPath, (db) => db.exec(`
+            CREATE TRIGGER i52_fail_hit_refs BEFORE UPDATE OF hit_refs ON recall_telemetry
+            BEGIN SELECT RAISE(ABORT, 'injected hit_refs failure'); END`))
+    })
+    after(() => {
+        useNoVector()
+        closeAllConnections()
+        rmSync(fx.home, { recursive: true, force: true })
+    })
+
+    it('returns the baseline hits and still issues a recall_id', async () => {
+        useFakeVectorHelper(fx.home)
+        const result = await fx.core.recall({ query: 'smoke 測試', top_k: 5, mode: 'vector' })
+        assert.deepEqual(stable(result), {
+            ok: true,
+            data: [
+                {
+                    type: 'session', id: `note-${SMOKE}`, session_id: `note-${SMOKE}`, project: 'alpha',
+                    snippet: '部署前先跑 smoke 測試 alpha', relevance: 1
+                },
+                {
+                    type: 'decision', id: `noteev-${SQLITE}`, session_id: `note-${SQLITE}`, project: 'alpha',
+                    snippet: '{"decision":"資料庫改用 SQLite","rationale":"單機部署","impact_level":"medium"}'
+                }
+            ],
+            meta: {
+                source: 'sqlite', evidence: [`note-${SMOKE}`, `noteev-${SQLITE}`], confidence: 1,
+                confidence_basis: 'lexical_coverage', route_mode: 'hybrid_vector', fallback_used: false, vector_hits: 1
+            }
+        })
+        // The row the recall_id names is still there, so feedback on it keeps working.
+        const recallId = result.meta.recall_id
+        assert.ok(typeof recallId === 'string')
+        assert.deepEqual(telemetryRow(fx.dbPath, recallId), { hit_refs: null, outcome_hits: null })
+    })
+})

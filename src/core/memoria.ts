@@ -676,7 +676,8 @@ export class MemoriaCore {
                         hitCount: 0,
                         latencyMs: elapsed(),
                         query: filter.query,
-                        topConfidence: 0
+                        topConfidence: 0,
+                        hits: []
                     })
                 } catch {
                     // Keep recall fail-open when telemetry logging fails.
@@ -897,7 +898,8 @@ export class MemoriaCore {
                     // Stored as NULL, which buildCalibration already skips — so an unjudgeable
                     // recall drops out of the calibration table instead of piling into its lowest
                     // confidence bucket and faking a "low confidence, high utility" pattern.
-                    topConfidence: confidence
+                    topConfidence: confidence,
+                    hits: hits.map((h) => ({ id: h.id, vectorOnly: h.relevance === undefined }))
                 })
             } catch {
                 // Keep recall fail-open when telemetry logging fails.

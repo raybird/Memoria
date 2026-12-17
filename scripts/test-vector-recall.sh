@@ -365,6 +365,22 @@ if(topIsLexical){
 " "$RES"
 echo "  relevance absent on vector-only hit, confidence_basis matches the top hit's origin"
 
+# issue-52 SCN-001: the telemetry row of that same recall lists what the caller received, in order,
+# and marks C — the hit with no relevance — as found by the semantic index alone.
+echo "[vector] issue-52 SCN-001 召回紀錄的 hit_refs 依序列出命中，只有語意找到的標 vector_only"
+node -e "
+const d=JSON.parse(process.argv[1]);
+const db=new (require('$ROOT_DIR/scripts/lib/sqlite.cjs'))(process.argv[2], { readonly: true });
+const row=db.prepare('SELECT hit_refs FROM recall_telemetry WHERE id = ?').get(d.meta.recall_id);
+db.close();
+if(!row||typeof row.hit_refs!=='string') throw new Error('SCN-001 召回紀錄沒有 hit_refs：'+JSON.stringify(row));
+const want=d.data.map(h=>({id:h.id,vector_only:h.relevance===undefined}));
+if(JSON.stringify(JSON.parse(row.hit_refs))!==JSON.stringify(want)) throw new Error('SCN-001 hit_refs 應為 '+JSON.stringify(want)+'，實際 '+row.hit_refs);
+const c=want.find(r=>r.id==='$SID_C'), a=want.find(r=>r.id==='$SID_A');
+if(!c||c.vector_only!==true||!a||a.vector_only!==false) throw new Error('前提：C 應為語意獨有、A 不是：'+row.hit_refs);
+" "$RES" "$TMP_DIR/home/.memory/sessions.db"
+echo "  hit_refs 與回傳順序相同；C vector_only=true，A false"
+
 echo "[vector] issue-9: zero hits report confidence 0 with basis no_hits (measured, not unmeasurable)"
 RES0=$(curl -sf -X POST "$URL/v1/recall" -H 'Content-Type: application/json' -d '{"query":"zzzznothingmatchesthisquery","mode":"keyword"}')
 node -e "

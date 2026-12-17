@@ -41,8 +41,13 @@
 2. ✅ **SCN-007：migration** — 先在 `scripts/test-migrations.sh` 斷言新欄位存在、舊列的分數讀得到，取得紅燈，再加 migration。相依：步驟 1。
    - 完成判準：`test-migrations.sh` 綠燈；步驟 1 的測試仍綠燈；不加旗標的 `stats --json` 在變更前後相同。
    - 完成證據：✅ 2026-12-16。`test-migrations.sh` 新增 issue-52 SCN-007 段落，做法同 issue-32：同一份資料做成兩個 home。一份刪掉 `hit_refs`、`outcome_hits` 與 migration 19 的紀錄後再開啟，另一份不動。斷言三件事：升級後兩欄都在、migration 19 有紀錄、舊列的新欄位為 NULL；兩筆召回紀錄（其中一筆分數 0.8）升級前後逐列相同；`stats --json` 的 data 與未降級的副本相同。紅燈：加 migration 前，這段報「升級後 recall_telemetry 沒有 hit_refs 欄位」並以 exit 1 結束。第一次的紅燈是查詢不存在欄位的 SQL 錯誤，不是目標行為，所以把欄位檢查移到查詢之前，重跑後才得到上述訊息。綠燈：`schema.ts` 新增 migration 19 `recall_telemetry_add_hit_refs`，新資料庫的基本 DDL 與 `logRecallTelemetry` 的 `CREATE TABLE IF NOT EXISTS` 也補上兩欄；`test-migrations.sh` 全段通過（exit 0），步驟 1 的測試 pass 3。另外拿 main 的 `cli`（dist 建於 2026-12-12，晚於 stats 與 telemetry 最後一次修改的 2026-12-04）與本分支，對同一份資料（sync 範例 session、一則筆記、一次召回與回報）各跑一次 `stats --json`，data 逐位元組相同（576 bytes）。`pnpm run check` 通過。
-3. 📝 **SCN-001、SCN-006：召回寫入命中組成** — 先寫斷言取得紅燈：vector 模式召回後 `hit_refs` 的 id 與 `vector_only` 等於預期字面值。再實作寫入。故障注入：讓寫入 `hit_refs` 拋錯，斷言 recall 仍回傳與基準相同的命中。相依：步驟 2。
+3. ✅ **SCN-001、SCN-006：召回寫入命中組成** — 先寫斷言取得紅燈：vector 模式召回後 `hit_refs` 的 id 與 `vector_only` 等於預期字面值。再實作寫入。故障注入：讓寫入 `hit_refs` 拋錯，斷言 recall 仍回傳與基準相同的命中。相依：步驟 2。
    - 完成判準：斷言綠燈；步驟 1 的 recall 基準不變；`test-vector-recall.sh` 全綠。
+   - 完成證據：✅ 2026-12-17。GitNexus impact（upstream）重跑結果同步驟 1：`logRecallTelemetry` HIGH，直接呼叫端只有 `recall`，往上另有 `searchMemories`、`fileQuery`，它們走同一條路徑一起寫入；`recordRecallOutcome` LOW。
+     - 紅燈：`tests/recall-telemetry.test.ts` 新增 SCN-001 三個測試（vector 召回依序列出兩筆、語意獨有那筆 `vector_only: true`；keyword 召回全為 false；零命中寫 `[]`），在未實作時三個都因 `hit_refs` 為 NULL 失敗（pass 4、fail 3）。
+     - 綠燈：`logRecallTelemetry` 的 input 加選用的 `hits`，在 query_text 之後另一句 UPDATE 寫入，並有自己的 try/catch；`recall()` 傳入回傳給呼叫端的 `hits`，`vectorOnly` 取「沒有 `relevance`」，略過查詢（skipped）的路徑傳 `[]`，讓「沒有 `hit_refs`」只代表變更前的舊紀錄。`rrfFuse` 對兩路都找到的命中保留關鍵字那列，所以這種命中有 `relevance`，不會被標為語意獨有。整個測試檔 pass 7、fail 0，步驟 1 的基準不變。
+     - SCN-006：測試在資料表上建 trigger，讓任何寫入 `hit_refs` 的 UPDATE 都 RAISE，斷言 recall 回傳與基準相同、`recall_id` 仍在且那一列存在。反證：暫時拿掉內層 try/catch，命中仍由外層 catch 回傳，但 `recall_id` 遺失，這個測試失敗（pass 6、fail 1）；還原後 pass 7。所以內層 catch 是為了保住 `recall_id`，讓後續 feedback 仍找得到這次召回。
+     - 整合：`test-vector-recall.sh` 在 issue-9 段之後，對同一次 HTTP vector 召回讀 DB，斷言 `hit_refs` 等於回傳順序、C 為語意獨有而 A 不是。第一次整支執行時，隨機挑到的埠 24288 被本機一個無關的 python 行程佔用，在 seed 階段就失敗；重跑整支 exit 0（`[vector] ok`）。`pnpm run check` 通過。
 4. 📝 **SCN-002：回報寫入指名的命中** — 先寫斷言取得紅燈，再實作。相依：步驟 2。
    - 完成判準：`outcome_hits` 等於預期；步驟 1 的 `memory_utility` 基準不變；沒帶 hits 的回報維持 NULL。
 5. 📝 **SCN-003、SCN-004、SCN-005：效益報告** — 建一份人工推導過答案的 fixture，例如 3 次召回、7 筆命中、2 筆語意獨有、其中 1 筆被指名有用，預期值直接寫成字面值，不用報告程式的算法重算。先寫報告查詢的單元測試取得紅燈，再實作 core 方法與 `stats --effectiveness`。CLI 的人讀與 `--json` 輸出在 `test-cli-memory.sh` 斷言。相依：步驟 3、4。
@@ -65,7 +70,7 @@
 ## 檢查清單
 
 - [x] 所有 Scenario 已核准（2026-12-16）
-- [ ] 改 symbol 前跑 GitNexus impact，HIGH 已告知
+- [x] 改 symbol 前跑 GitNexus impact，HIGH 已告知
 - [ ] 不新增依賴、不新增命令、不改 CLI 命令名
 - [ ] migration 只加欄位，舊 DB 可讀
 - [ ] recall、feedback 與不加旗標的 stats 輸出不變

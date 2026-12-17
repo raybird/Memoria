@@ -18,7 +18,12 @@ export function logRecallTelemetry(
     // topConfidence is nullable (issue-9): a recall whose top hit came from the semantic index has
     // no measurable lexical match quality. Stored as NULL so buildCalibration skips the row rather
     // than bucketing an unmeasurable recall as a low-confidence one.
-    input: { routeMode: string; fallbackUsed: boolean; hitCount: number; latencyMs: number; query?: string; topConfidence?: number | null; storeQueryText?: boolean }
+    // hits (issue-52): what the caller received, in order. `vectorOnly` marks a hit the semantic
+    // index alone found — the one with no `relevance`.
+    input: {
+        routeMode: string; fallbackUsed: boolean; hitCount: number; latencyMs: number; query?: string
+        topConfidence?: number | null; storeQueryText?: boolean; hits?: Array<{ id: string; vectorOnly: boolean }>
+    }
 ): string | null {
     if (!existsSync(dbPath)) return null
 
@@ -75,6 +80,14 @@ export function logRecallTelemetry(
         if (input.storeQueryText && typeof input.query === 'string' && input.query.trim()) {
             const queryText = maskSecrets(input.query.trim()).text.slice(0, QUERY_TEXT_MAX)
             db.prepare(`UPDATE recall_telemetry SET query_text = ? WHERE id = ?`).run(queryText, id)
+        }
+        // issue-52: its own statement and its own catch. The row above already carries the
+        // recall_id the caller will report against; losing the composition must not lose that.
+        if (Array.isArray(input.hits)) {
+            try {
+                const refs = input.hits.map((h) => ({ id: h.id, vector_only: h.vectorOnly === true }))
+                db.prepare(`UPDATE recall_telemetry SET hit_refs = ? WHERE id = ?`).run(JSON.stringify(refs), id)
+            } catch { /* composition is measurement only */ }
         }
         return id
     })
