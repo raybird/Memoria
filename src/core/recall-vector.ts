@@ -37,6 +37,8 @@ export type VectorRow = {
 
 const DEFAULT_TIMEOUT_MS = 4000
 const OVERFETCH_FACTOR = 3
+// vector-recall.mjs answers with at most this many rows, whatever it is asked for.
+const HELPER_MAX_ROWS = 100
 
 // Same display-snippet semantics as the keyword path: compact JSON if it parses, else raw text.
 function toSnippet(content: string): string {
@@ -283,9 +285,13 @@ function runHelper(
 
 // Map ranked prefixed names back to authoritative local rows (RFC §5a). Unknown ids, filtered-out
 // rows, and unmappable prefixes are silently dropped — the index may lag the source of truth.
+// issue-53: a name that resolves to an excluded ref is skipped as if the index did not hold it, and
+// only `maxNames` of the others are read, so over-asking the helper never widens the candidate list.
 function mapNamesToRows(
     dbPath: string,
     names: string[],
+    maxNames: number,
+    excludeRefs: ReadonlySet<string>,
     projectFilter?: string,
     scopeFilter?: string,
     afterDate?: Date
@@ -335,11 +341,22 @@ function mapNamesToRows(
             rows.push(row)
         }
 
+        const resolvesToExcluded = (prefix: string, ref: string): boolean => {
+            if (excludeRefs.size === 0) return false
+            const id = prefix === 'mem_node' ? (nodeSourceStmt.get(ref) as { session_id: string } | undefined)?.session_id
+                : prefix === 'skill' ? loadSkillMap().get(ref)?.id
+                    : ref
+            return id !== undefined && excludeRefs.has(id)
+        }
+
+        let remaining = maxNames
         for (const name of names) {
             const sep = name.indexOf(':')
-            if (sep <= 0) continue
-            const prefix = name.slice(0, sep)
+            const prefix = name.slice(0, Math.max(0, sep))
             const ref = name.slice(sep + 1)
+            if (sep > 0 && resolvesToExcluded(prefix, ref)) continue
+            if (remaining-- <= 0) break
+            if (sep <= 0) continue
 
             if (prefix === 'session') {
                 const s = sessionStmt.get(ref) as { id: string; timestamp: string; project: string; scope: string; summary: string | null } | undefined
@@ -373,6 +390,8 @@ function mapNamesToRows(
  * RFC §6 degradation matrix. Never throws — every failure maps to a status the caller can route.
  * `candidates` is the same ranking before the top-k cut (up to topK × OVERFETCH_FACTOR rows), so
  * a caller that needs a deeper list (issue-34 refill) reuses this helper run instead of a second one.
+ * `excludeRefs` (issue-53) never reach either list. The index still holds them, so the one helper run
+ * asks for that many more rows — up to HELPER_MAX_ROWS, past which they can still crowd others out.
  */
 export async function recallVector(
     dbPath: string,
@@ -380,16 +399,20 @@ export async function recallVector(
     projectFilter?: string,
     scopeFilter?: string,
     topK = 5,
-    afterDate?: Date
+    afterDate?: Date,
+    excludeRefs: ReadonlySet<string> = new Set()
 ): Promise<{ rows: VectorRow[]; candidates: VectorRow[]; status: VectorRecallStatus }> {
     if (!process.env.LIBSQL_URL?.trim()) return { rows: [], candidates: [], status: 'unavailable' }
     const script = resolveHelperScript()
     if (!script || !existsSync(script)) return { rows: [], candidates: [], status: 'unavailable' }
     const timeoutMs = Math.max(100, Number(process.env.MEMORIA_VECTOR_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS)
     try {
-        const { status, hits } = await runHelper(script, query, Math.max(1, topK) * OVERFETCH_FACTOR, timeoutMs)
+        const wanted = Math.max(1, topK) * OVERFETCH_FACTOR
+        // A session can sit in the index twice (session: and mem_node:), so allow two names per ref.
+        const asked = Math.max(wanted, Math.min(HELPER_MAX_ROWS, wanted + excludeRefs.size * 2))
+        const { status, hits } = await runHelper(script, query, asked, timeoutMs)
         if (status !== 'ok') return { rows: [], candidates: [], status }
-        const candidates = mapNamesToRows(dbPath, hits.map((h) => h.name), projectFilter, scopeFilter, afterDate)
+        const candidates = mapNamesToRows(dbPath, hits.map((h) => h.name), asked > wanted ? wanted : hits.length, excludeRefs, projectFilter, scopeFilter, afterDate)
         return { rows: candidates.slice(0, Math.max(1, topK)), candidates, status: 'ok' }
     } catch {
         return { rows: [], candidates: [], status: 'error' }

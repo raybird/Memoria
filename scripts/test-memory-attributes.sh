@@ -4,6 +4,7 @@
 #   (A) durable undoes time-decay: score returns to its decay-free value (× 1/decay)
 #   (B) durable survives stale pruning; an unmarked peer of the same age does not
 #   (C) superseded memories drop out of recall by default, --include-superseded brings them back
+#   (C2) superseded memories take no recall slot: live ones fill top-k (issue-53)
 #   (D) --supersedes pointing at nothing is rejected before anything is written
 #   (E) a chain A←B←C leaves only C in the default view (no recursive resolution needed)
 #   (F) export --redact code-names known entities in private memories, and REPORTS what it skipped
@@ -132,6 +133,23 @@ BRIEF="$MEMORIA_HOME/knowledge/BRIEF.md"
 grep -q "SQLite" "$BRIEF" || { echo "  ✗ superseding memory missing from brief"; exit 1; }
 grep -q "PostgreSQL" "$BRIEF" && { echo "  ✗ superseded memory still listed in brief"; exit 1; }
 echo "  brief lists the replacement and drops the replaced one"
+
+echo "[attributes] (C2) issue-53 superseded memories take no recall slot"
+reset_home home-c2
+# Three live notes match one query word; three superseded ones match both, so they rank first.
+for n in 1 2 3; do "$CLI" remember "night log $n mentions one pangolin near the river bank" --project demo >/dev/null; done
+for n in 1 2 3; do
+    "$CLI" remember "pangolin survey $n" --project demo >/dev/null
+    OLD_ID=$(q "SELECT id FROM sessions WHERE summary='pangolin survey $n'")
+    "$CLI" remember "replacement entry" --project demo --supersedes "$OLD_ID" >/dev/null
+done
+for mode in keyword hybrid; do
+    GOT=$("$CLI" recall "pangolin survey" --project demo --mode "$mode" --top-k 3 --json | field '.data.map(h=>/night log (\d)/.exec(h.snippet)?.[1]??"old").sort().join(",")')
+    [ "$GOT" = "1,2,3" ] || { echo "  ✗ $mode: want live notes 1,2,3, got '$GOT'"; exit 1; }
+done
+ALL=$("$CLI" recall "pangolin survey" --project demo --top-k 3 --include-superseded --json | field '.data.filter(h=>h.superseded_by).length')
+[ "$ALL" = "3" ] || { echo "  ✗ --include-superseded should still rank the 3 superseded notes first, got $ALL"; exit 1; }
+echo "  top-k 3 filled with live notes in both modes; the flag still shows the superseded ones"
 
 echo "[attributes] (D) --supersedes with an unknown target is rejected"
 if "$CLI" remember "某個新決策" --project demo --supersedes note-does-not-exist >/dev/null 2>&1; then

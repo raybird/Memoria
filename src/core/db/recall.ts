@@ -301,7 +301,8 @@ export function recallTree(
     query: string,
     projectFilter?: string,
     scopeFilter?: string,
-    topK = 5
+    topK = 5,
+    excludeRefs: ReadonlySet<string> = new Set()
 ): RecallHit[] {
     if (!existsSync(dbPath)) return []
 
@@ -323,7 +324,13 @@ export function recallTree(
             updated_at: string
         }[]
 
-        const nodes = allNodes.filter((node) => node.level >= 1)
+        // issue-53: a node whose every source is excluded can only yield excluded hits, so it must not
+        // take one of the topK node slots below. A node without sources keeps its slot, as before.
+        const deadNodes = new Set(excludeRefs.size === 0 ? [] : (db.prepare(`
+          SELECT node_id FROM memory_node_sources
+          GROUP BY node_id HAVING SUM(session_id NOT IN (SELECT value FROM json_each(?))) = 0
+        `).all(JSON.stringify([...excludeRefs])) as Array<{ node_id: string }>).map((row) => row.node_id))
+        const nodes = allNodes.filter((node) => node.level >= 1 && !deadNodes.has(node.id))
 
         if (nodes.length === 0) return []
 
@@ -359,9 +366,11 @@ export function recallTree(
             return pathTitles.reverse()
         }
 
+        const sourceFilter = buildScopeClause({ ref: 'session_id' }, { excludeRefs })
         const sessionIdsByNode = db.prepare(`
           SELECT session_id FROM memory_node_sources
           WHERE node_id = ?
+          ${sourceFilter.sql}
           ORDER BY created_at DESC
           LIMIT ?
         `)
@@ -374,7 +383,7 @@ export function recallTree(
 
         const hits: RecallHit[] = []
         for (const entry of scored) {
-            const linked = sessionIdsByNode.all(entry.node.id, 3) as { session_id: string }[]
+            const linked = sessionIdsByNode.all(entry.node.id, ...sourceFilter.params, 3) as { session_id: string }[]
             const reasoningPath = getPath(entry.node.id)
             for (const link of linked) {
                 const session = getSession.get(link.session_id) as {
@@ -454,18 +463,20 @@ export function projectHasMemories(dbPath: string, project: string): boolean {
         db.prepare('SELECT 1 FROM sessions WHERE project = ? LIMIT 1').get(project) !== undefined)
 }
 
-// Build the optional project/scope/after-date WHERE predicates shared across every recall query.
+// Build the optional project/scope/after-date/excluded-ref WHERE predicates shared across every recall query.
 // `cols` names the columns per query (raw column, table alias, or COALESCE expression); the
 // returned params line up positionally with the `?` placeholders in `sql`.
 function buildScopeClause(
-    cols: { project: string; scope: string; time?: string },
-    opts: { projectFilter?: string; scopeFilter?: string; afterDate?: Date }
+    cols: { project?: string; scope?: string; time?: string; ref?: string },
+    opts: { projectFilter?: string; scopeFilter?: string; afterDate?: Date; excludeRefs?: ReadonlySet<string> }
 ): { sql: string; params: string[] } {
     const parts: string[] = []
     const params: string[] = []
-    if (opts.projectFilter) { parts.push(`AND ${cols.project} = ?`); params.push(opts.projectFilter) }
-    if (opts.scopeFilter) { parts.push(`AND ${cols.scope} = ?`); params.push(opts.scopeFilter) }
+    if (opts.projectFilter && cols.project) { parts.push(`AND ${cols.project} = ?`); params.push(opts.projectFilter) }
+    if (opts.scopeFilter && cols.scope) { parts.push(`AND ${cols.scope} = ?`); params.push(opts.scopeFilter) }
     if (opts.afterDate && cols.time) { parts.push(`AND ${cols.time} >= ?`); params.push(opts.afterDate.toISOString()) }
+    // One JSON parameter rather than a placeholder per ref: the set has no upper bound, SQLite's does.
+    if (opts.excludeRefs?.size && cols.ref) { parts.push(`AND ${cols.ref} NOT IN (SELECT value FROM json_each(?))`); params.push(JSON.stringify([...opts.excludeRefs])) }
     return { sql: parts.join('\n        '), params }
 }
 
@@ -490,11 +501,12 @@ function queryRecallFts(
     projectFilter?: string,
     scopeFilter?: string,
     topK = 5,
-    afterDate?: Date
+    afterDate?: Date,
+    excludeRefs?: ReadonlySet<string>
 ): KeywordRow[] {
     const filter = buildScopeClause(
-        { project: 'COALESCE(s.project, ss.project)', scope: 'COALESCE(s.scope, ss.scope)', time: 'COALESCE(s.timestamp, se.timestamp)' },
-        { projectFilter, scopeFilter, afterDate }
+        { project: 'COALESCE(s.project, ss.project)', scope: 'COALESCE(s.scope, ss.scope)', time: 'COALESCE(s.timestamp, se.timestamp)', ref: 'recall_fts.ref_id' },
+        { projectFilter, scopeFilter, afterDate, excludeRefs }
     )
     const rows = db.prepare(`
       SELECT recall_fts.kind AS kind,
@@ -534,14 +546,15 @@ export function recallKeyword(
     projectFilter?: string,
     scopeFilter?: string,
     topK = 5,
-    afterDate?: Date
+    afterDate?: Date,
+    excludeRefs?: ReadonlySet<string>
 ): Array<{ type: string; id: string; session_id: string; timestamp: string; project: string; snippet: string; score: number; relevance: number }> {
     return withDb(dbPath, (db) => {
         // Primary path: FTS5 + bm25 over the trigram-indexed corpus.
         try {
             const match = buildFtsMatch(query)
             if (match) {
-                const ftsRows = queryRecallFts(db, query, match, projectFilter, scopeFilter, topK, afterDate)
+                const ftsRows = queryRecallFts(db, query, match, projectFilter, scopeFilter, topK, afterDate, excludeRefs)
                 if (ftsRows.length > 0) return ftsRows
             }
         } catch {
@@ -549,7 +562,7 @@ export function recallKeyword(
         }
         // Fallback path: original LIKE scan. Covers sub-trigram (1-2 char) / CJK-short queries and
         // any query the FTS index does not answer, so behaviour is a strict superset of before.
-        return queryRecallLike(db, query, projectFilter, scopeFilter, topK, afterDate)
+        return queryRecallLike(db, query, projectFilter, scopeFilter, topK, afterDate, excludeRefs)
     })
 }
 
@@ -559,7 +572,8 @@ function queryRecallLike(
     projectFilter?: string,
     scopeFilter?: string,
     topK = 5,
-    afterDate?: Date
+    afterDate?: Date,
+    excludeRefs?: ReadonlySet<string>
 ): KeywordRow[] {
     type Row = { id: string; session_id: string; timestamp: string; content: string; project: string }
 
@@ -590,7 +604,7 @@ function queryRecallLike(
     const orClause = (column: string): string => likeTerms.map(() => `${column} LIKE ?`).join(' OR ')
 
     // Decision and skill rows share one query, parameterized by event_type.
-    const eventFilter = buildScopeClause({ project: 's.project', scope: 's.scope', time: 'e.timestamp' }, { projectFilter, scopeFilter, afterDate })
+    const eventFilter = buildScopeClause({ project: 's.project', scope: 's.scope', time: 'e.timestamp', ref: 'e.id' }, { projectFilter, scopeFilter, afterDate, excludeRefs })
     const eventStmt = db.prepare(`
       SELECT e.id, e.session_id, e.timestamp, e.content, s.project
       FROM events e JOIN sessions s ON s.id = e.session_id
@@ -603,7 +617,7 @@ function queryRecallLike(
     const decisionRows = eventStmt.all('DecisionMade', ...likeTerms, ...eventFilter.params, candidateLimit) as Row[]
     const skillRows = eventStmt.all('SkillLearned', ...likeTerms, ...eventFilter.params, candidateLimit) as Row[]
 
-    const sessionFilter = buildScopeClause({ project: 'project', scope: 'scope', time: 'timestamp' }, { projectFilter, scopeFilter, afterDate })
+    const sessionFilter = buildScopeClause({ project: 'project', scope: 'scope', time: 'timestamp', ref: 'id' }, { projectFilter, scopeFilter, afterDate, excludeRefs })
     const sessionRows = db.prepare(`
       SELECT id, id AS session_id, timestamp, COALESCE(summary, '') AS content, project
       FROM sessions

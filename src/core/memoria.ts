@@ -56,6 +56,7 @@ import {
     CLI_NOTE_SOURCE_TYPE,
     queryBrief,
     applyMemoryAttributes,
+    loadSupersededRefs,
     upsertMemoryAttributes,
     memoryRefExists,
     normalizeVerifyCommand,
@@ -705,11 +706,15 @@ export class MemoriaCore {
                 }
             }
 
+            // issue-53: read once and handed to every route, so each cuts to top-k among the memories
+            // the caller can actually receive. Asking for superseded ones excludes nothing.
+            const excludeRefs = filter.include_superseded ? new Set<string>() : loadSupersededRefs(this.paths.dbPath)
+
             // Opt-in semantic route (LIBSQL_URL-gated, fail-open). Awaited before ranking; the
             // keyword floor is authoritative whenever this degrades. It runs once per recall: a
             // refill pass (issue-34, below) deepens into its `candidates` rather than re-embedding.
             const vectorOutcome = mode === 'vector'
-                ? await recallVector(this.paths.dbPath, filter.query, filter.project, filter.scope, topK, afterDate)
+                ? await recallVector(this.paths.dbPath, filter.query, filter.project, filter.scope, topK, afterDate, excludeRefs)
                 : null
 
             type RawRecallRow = {
@@ -740,11 +745,11 @@ export class MemoriaCore {
                 // Vector mode never touches the tree route: it is lexical floor + semantic index
                 // (RFC-semantic-recall §3). All other modes keep their exact pre-vector code paths.
                 const treeRaw = (mode !== 'keyword' && mode !== 'vector'
-                    ? recallTree(this.paths.dbPath, filter.query, filter.project, filter.scope, limit)
+                    ? recallTree(this.paths.dbPath, filter.query, filter.project, filter.scope, limit, excludeRefs)
                     : []) as RawRecallRow[]
                 const keywordRaw = (mode === 'tree'
                     ? []
-                    : recallKeyword(this.paths.dbPath, filter.query, filter.project, filter.scope, limit, afterDate)) as RawRecallRow[]
+                    : recallKeyword(this.paths.dbPath, filter.query, filter.project, filter.scope, limit, afterDate, excludeRefs)) as RawRecallRow[]
 
                 if (mode === 'tree') return { rows: treeRaw, routeMode: 'tree', fallbackUsed: false }
                 if (mode === 'keyword') return { rows: keywordRaw, routeMode: 'keyword', fallbackUsed: false }
@@ -839,8 +844,8 @@ export class MemoriaCore {
                 // half far more to find, most of it then discarded by the slice.
                 //
                 // issue-34 applies the same rule to the rows a collapsed note pair or the refill
-                // window's final cut leaves behind: they never reach the caller either. Rows the
-                // superseded filter removed still count, as they did before issue-34.
+                // window's final cut leaves behind: they never reach the caller either. Superseded
+                // rows are not among the routes' rows at all (issue-53).
                 const returned = new Set(weighted.map(rowKey))
                 const dropped = new Set(ranked.map(rowKey).filter((key) => !returned.has(key)))
                 const usedKeyword = hybridUsedKeyword(route.treeKeys, route.rows.map(rowKey).filter((key) => !dropped.has(key)))

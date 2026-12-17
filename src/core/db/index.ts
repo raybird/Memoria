@@ -72,6 +72,7 @@ export {
     loadAttributes,
     loadDurableRefs,
     applyMemoryAttributes,
+    loadSupersededRefs,
     attributesTableExists,
     memoryRefExists,
     normalizeVerifyCommand,

@@ -198,10 +198,29 @@ export function loadDurableRefs(db: DbConnection, refIds: string[]): Set<string>
     return durable
 }
 
+/** issue-53: every superseded ref, for the recall routes to leave out BEFORE they cut to top-k. Dropped
+ *  any later, a superseded memory has already spent a slot that no live one gets back. Same row-level
+ *  rule as applyMemoryAttributes below, and the same fail-open: no table, or any error → empty set,
+ *  with which every route runs exactly as it did before issue-53. */
+export function loadSupersededRefs(dbPath: string): ReadonlySet<string> {
+    try {
+        return withDb(dbPath, { readonly: true }, (db) => {
+            if (!attributesTableExists(db)) return new Set<string>()
+            const rows = db.prepare(`
+              SELECT ref_id FROM memory_attributes WHERE superseded_by IS NOT NULL AND superseded_by != ''
+            `).all() as Array<{ ref_id: string }>
+            return new Set(rows.map((row) => row.ref_id))
+        })
+    } catch {
+        return new Set()
+    }
+}
+
 /** Recall post-processing, applied at the same layer as applyUtilityWeighting so all four modes
  *  (keyword/tree/hybrid/vector) are covered by one implementation:
  *
- *    - superseded memories drop out unless the caller opts in (Q2). Only the row's own
+ *    - superseded memories drop out unless the caller opts in (Q2). The routes already left them out
+ *      (issue-53); this stays as the last word for one marked while the recall was running. Only the row's own
  *      superseded_by is consulted — no recursive resolution, so a cyclic chain cannot hang.
  *    - durable memories get their time-decay undone: score was computed as relevance × decay,
  *      so dividing by the same factor restores the decay-free ranking value (Q1). Utility
