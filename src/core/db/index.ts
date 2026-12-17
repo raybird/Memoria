@@ -14,7 +14,7 @@ export {
 } from './wiki.js'
 export { upsertWikiLintRun, getWikiLintRun, upsertWikiLintFinding, listWikiLintFindings } from './lint.js'
 export { syncDailyNote, extractDecisions, extractSkills } from './sync.js'
-export { logRecallTelemetry, recordRecallOutcome, queryStats, readMemoryIndexCoverage, queryRecallTelemetry, queryGovernanceReview } from './telemetry.js'
+export { logRecallTelemetry, recordRecallOutcome, queryStats, readMemoryIndexCoverage, queryRecallTelemetry, queryRecallEffectiveness, queryGovernanceReview } from './telemetry.js'
 export { runVerify } from './verify.js'
 export { runPrune, exportMemory } from './prune-export.js'
 export { buildMemoryIndex, dropSessionFromIndex, recallTree, recallKeyword, applyUtilityWeighting, projectHasMemories } from './recall.js'

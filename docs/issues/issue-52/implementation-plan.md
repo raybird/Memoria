@@ -54,8 +54,16 @@
      - 紅燈：新增 SCN-002 三個測試（指名兩筆、分數 0.9；沒帶 hits 維持 NULL；再回報覆寫）。未實作時「指名兩筆」與「再回報覆寫」失敗，「沒帶 hits」因欄位本來就是 NULL 而通過（pass 8、fail 2）。
      - 綠燈：`recordRecallOutcome` 在原本的 UPDATE 之後另一句 UPDATE 寫 `outcome_hits`，只收 id 與分數有效的命中（與 `memory_utility` 的累加條件相同），分數同樣夾在 0 到 1。每次回報都重寫這一欄，沒指名命中時寫 NULL，所以它永遠對應目前的 `utility_score`；這比「沒帶 hits 就不動」多了一個情況：先指名、再不帶 hits 回報時會清成 NULL，測試有斷言。寫入有自己的 try/catch，失敗不影響 feedback。pass 10、fail 0；步驟 1 的 `memory_utility` 基準不變；`pnpm run check` 通過。
      - 呼叫端：CLI `feedback`、HTTP `/v1/recall/:id/outcome` 與 SDK 都經過 core 的同一個方法。adapter 的 utility-shadow 會以 `signal: 'reuse'` 帶 hits 回報，也會寫入 `outcome_hits`，所以步驟 5 的報告只計 `outcome_kind = 'explicit'` 的列。
-5. 📝 **SCN-003、SCN-004、SCN-005：效益報告** — 建一份人工推導過答案的 fixture，例如 3 次召回、7 筆命中、2 筆語意獨有、其中 1 筆被指名有用，預期值直接寫成字面值，不用報告程式的算法重算。先寫報告查詢的單元測試取得紅燈，再實作 core 方法與 `stats --effectiveness`。CLI 的人讀與 `--json` 輸出在 `test-cli-memory.sh` 斷言。相依：步驟 3、4。
+5. ✅ **SCN-003、SCN-004、SCN-005：效益報告** — 建一份人工推導過答案的 fixture，例如 3 次召回、7 筆命中、2 筆語意獨有、其中 1 筆被指名有用，預期值直接寫成字面值，不用報告程式的算法重算。先寫報告查詢的單元測試取得紅燈，再實作 core 方法與 `stats --effectiveness`。CLI 的人讀與 `--json` 輸出在 `test-cli-memory.sh` 斷言。相依：步驟 3、4。
    - 完成判準：三個 Scenario 的斷言綠燈；含舊紀錄（沒有 `hit_refs`）與分母為 0 的情況；兩個旗標同時給時報錯。
+   - 完成證據：✅ 2026-12-17。
+     - 與核准字面的差異：SCN-004 列了「git 的 merge／release／commit_range／branch／tag」，但 `git_summaries.summary_type` 只有 `commit_range`、`branch`、`merge`、`release` 四種（`GitSummaryType`），tag 產生的摘要類型是 `release`。報告照實際類型分組，另加 `git:unknown`（摘要已不存在），只在有資料時列出。分組結果與核准的意圖相同，只是沒有獨立的 tag 組。
+     - 報告的定義（寫在 `RecallEffectivenessData` 的註解）：略過查詢（skipped）不算召回；沒有 `hit_refs` 的列算舊紀錄，不進任何數字；有用率的分母是「explicit 回報過的召回」裡回傳的次數，未回報的召回不稀釋有用率；只計 `outcome_kind = 'explicit'`；指名了該次召回沒回傳的記憶另計 `named_not_returned`，不算有用；手寫筆記的 `note-`／`noteev-` 在回傳、指名與歷來覆蓋都以指紋合成一筆，歷來覆蓋把兩半的 explicit 累計相加後再平均。
+     - 紅燈：`tests/recall-effectiveness.test.ts` 用直接寫入的 fixture：兩則筆記、一個 merge 摘要（session＋一筆決策）、一個 release 摘要、一個匯入的 session，九列召回紀錄 R1～R9（含 skipped、超出期間、舊紀錄、reuse 回報、指名未回傳、摘要已刪除、同一則筆記兩半都被指名）。每個期望值逐列手算後寫成字面值，推導寫在測試註解。未實作時三個測試都因 `core.recallEffectiveness is not a function` 失敗（pass 0、fail 3）。
+     - 綠燈：`telemetry.ts` 新增 `queryRecallEffectiveness`（唯讀連線），`MemoriaCore.recallEffectiveness({ window })` 回傳 `MemoriaResult`，型別 `RecallEffectivenessData`、`EffectivenessSource` 由 core barrel 匯出。第一次執行即 pass 3、fail 0。
+     - CLI：`stats --effectiveness`，與 `--zero-utility` 共用 `--window`（預設 P30D）與 `--json`；兩個旗標同時給時報錯並指出兩個旗標名稱；`--window` 格式錯誤時報錯。分母為 0 的比率印「資料不足」。`test-cli-memory.sh` 新增段落 R：空資料根時語意貢獻印資料不足、整份輸出沒有百分比；兩次 keyword 召回（一次 0.9 並指名、一次 0 分）後，JSON 的樣本、語意貢獻、note 來源、零分召回與歷來覆蓋等於手算值，人讀輸出含五行指定文字；兩個旗標同時給與 `--window 30` 都失敗。這一段是在 core 與 CLI 實作之後才寫的，紅燈來自上面的單元測試，CLI 層沒有獨立的紅燈。第一次執行時查詢「SQLite」只有一個詞，被 adaptive gate 略過，前提斷言擋下；改用「資料庫改用 SQLite」後整支 exit 0。
+     - 真實資料的檢查：把本機 `sessions.db` 複製到 scratchpad 後跑報告，0.1 秒完成。期間內 175 次召回都是舊紀錄（本機裝的仍是 main 版），歷來覆蓋為 note 99／584、git:merge 46／1326、git:release 18／314、git:commit_range 15／246、git:branch 1／10，手寫筆記 584 筆與建立 issue 時的分析一致。
+     - `pnpm run check` 通過。
 6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp 組，本機依地雷 M-4 清掉 `LIBSQL_URL` 等變數。更新文件：`docs/CLI.md`、`docs/CLI.zh-TW.md`（新旗標）；`docs/OPERATIONS.md`（migration 與兩個新欄位）；`docs/agents/architecture.md`（遙測記錄的內容）；`AGENTS.md`（MemoriaCore API 清單加 `recallEffectiveness`）。相依：步驟 2 到 5。
    - 完成判準：上述測試全綠；文件與實作一致；commit 前跑 `detect_changes`，只影響預期的 symbol。
 

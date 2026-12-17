@@ -12,6 +12,7 @@
 #   (N) query text is off by default; opted in it is masked and capped, and stats --zero-utility reads it
 #   (P) issue-32 SCN-007 the brief shows its generation time in the body, not only in the header comment
 #   (Q) issue-39 --used changes nothing that is written; without --hits no memory accrues utility
+#   (R) issue-52 stats --effectiveness reports useful hits by source; no data reads 資料不足, not 0%
 
 set -euo pipefail
 
@@ -576,5 +577,57 @@ for CMD43 in recall brief wiki; do
     done
 done
 echo "  recall、brief、wiki file-query 對 0、-1、2.5、101、abc 都失敗並指出範圍；1、100 照常"
+
+echo "[cli-memory] (R/issue-52 SCN-003～005) stats --effectiveness 的人讀與 JSON 輸出"
+H52="$TMP_DIR/home-52"
+cli52() { env MEMORIA_HOME="$H52" "$CLI" "$@"; }
+cli52 init >/dev/null
+# Nothing measured yet: every rate says so instead of printing 0%.
+OUT52=$(cli52 stats --effectiveness)
+printf '%s\n' "$OUT52" | grep -q "^- 語意貢獻：有用的命中 0 筆，其中只靠語意找到 0 筆（資料不足）$" \
+    || { echo "  ✗ SCN-005 沒有資料時語意貢獻應寫資料不足："; printf '%s\n' "$OUT52"; exit 1; }
+if printf '%s\n' "$OUT52" | grep -q "%"; then echo "  ✗ SCN-005 沒有資料時不應出現百分比："; printf '%s\n' "$OUT52"; exit 1; fi
+
+cli52 remember "部署前先跑 smoke 測試" --project i52 --rationale "避免壞版上線" >/dev/null
+cli52 remember "資料庫改用 SQLite" --project i52 --rationale "單機部署" >/dev/null
+R52A=$(cli52 recall "smoke 測試" --project i52 --json)
+ID52A=$(printf '%s' "$R52A" | jq_field '.data[0].id')
+RID52A=$(printf '%s' "$R52A" | jq_field '.meta.recall_id')
+cli52 feedback "$RID52A" --signal explicit --score 0.9 --hits "$ID52A" >/dev/null
+R52B=$(cli52 recall "資料庫改用 SQLite" --project i52 --json)
+[ "$(printf '%s' "$R52B" | jq_field '.data.length')" = "1" ] || { echo "  ✗ 前提：「資料庫改用 SQLite」應命中 1 筆：$R52B"; exit 1; }
+cli52 feedback "$(printf '%s' "$R52B" | jq_field '.meta.recall_id')" --signal explicit --score 0 >/dev/null
+
+# Hand-derived: two keyword recalls, each returning one note. The first is useful (0.9, its hit
+# named); the second scored 0 and named nothing. Both notes are recallable, one accrued 0.9.
+J52=$(cli52 stats --effectiveness --json)
+node -e "
+const d=JSON.parse(process.argv[1]).data;
+const want={
+  window:'P30D', useful_threshold:0.5,
+  sample:{recalls:2,with_hit_refs:2,legacy:0,explicit_scored:2,with_outcome_hits:1,named_not_returned:0},
+  semantic:{useful_hits:1,vector_only:0,vector_only_rate:0},
+  note:{source:'note',returned:2,returned_scored:2,useful:1,useful_rate:0.5},
+  zero:{recalls:1,note:1},
+  coverage:{source:'note',memories:2,useful:1,useful_rate:0.5}
+};
+const got={
+  window:d.window, useful_threshold:d.useful_threshold, sample:d.sample, semantic:d.semantic,
+  note:d.sources.find(s=>s.source==='note'),
+  zero:{recalls:d.zero_utility.recalls,note:d.zero_utility.sources.find(s=>s.source==='note').returned},
+  coverage:d.coverage.find(s=>s.source==='note')
+};
+if(JSON.stringify(got)!==JSON.stringify(want)) throw new Error('SCN-003/004 JSON 應為 '+JSON.stringify(want)+'，實際 '+JSON.stringify(got));
+if(d.sources.filter(s=>s.source!=='note').some(s=>s.returned!==0||s.useful_rate!==null)) throw new Error('其他來源應為 0 次、資料不足：'+JSON.stringify(d.sources));
+" "$J52"
+OUT52=$(cli52 stats --effectiveness)
+for LINE in "- 語意貢獻：有用的命中 1 筆，其中只靠語意找到 0 筆（0.0%）" "  - note: 2 / 2 / 1 / 50.0%" \
+            "  - git:merge: 0 / 0 / 0 / 資料不足" "- 零分召回 1 次，回傳的命中來源：note 1" "  - note: 1 / 2（50.0%）"; do
+    printf '%s\n' "$OUT52" | grep -qxF -- "$LINE" || { echo "  ✗ 人讀輸出缺少「$LINE」："; printf '%s\n' "$OUT52"; exit 1; }
+done
+if cli52 stats --effectiveness --zero-utility >/dev/null 2>"$TMP_DIR/err52"; then echo "  ✗ 兩個報告旗標同時給應失敗"; exit 1; fi
+grep -q -- "--zero-utility and --effectiveness" "$TMP_DIR/err52" || { echo "  ✗ 錯誤訊息應指出兩個旗標："; cat "$TMP_DIR/err52"; exit 1; }
+if cli52 stats --effectiveness --window 30 >/dev/null 2>&1; then echo "  ✗ --window 30 應失敗"; exit 1; fi
+echo "  沒有資料寫資料不足；手算的召回數、有用命中、來源與歷來覆蓋相符；兩個旗標同時給與錯誤的 --window 都失敗"
 
 echo "[cli-memory] ✓ all checks passed"

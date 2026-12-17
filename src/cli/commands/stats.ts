@@ -3,7 +3,7 @@ import path from 'node:path'
 import { CONFIG_FILE_NAME } from '../../core/index.js'
 import type { MemoriaCore, MemoriaPaths } from '../../core/index.js'
 
-type StatsCommandOptions = { json?: boolean; zeroUtility?: boolean; window?: string; limit?: string }
+type StatsCommandOptions = { json?: boolean; zeroUtility?: boolean; effectiveness?: boolean; window?: string; limit?: string }
 
 /** The readout `stats` aggregates away: which recalls helped nobody, one row each. */
 async function printZeroUtility(paths: MemoriaPaths, core: MemoriaCore, opts: StatsCommandOptions): Promise<void> {
@@ -32,15 +32,57 @@ async function printZeroUtility(paths: MemoriaPaths, core: MemoriaCore, opts: St
     }
 }
 
+const pct = (rate: number | null): string => rate === null ? '資料不足' : `${(rate * 100).toFixed(1)}%`
+
+/** issue-52: which recalled memories helped, by how they were found and where they came from. */
+async function printEffectiveness(core: MemoriaCore, opts: StatsCommandOptions): Promise<void> {
+    const window = opts.window ?? 'P30D'
+    if (!/^P\d+D$/.test(window)) throw new Error(`Invalid --window '${window}'. Use P<n>D, e.g. P30D`)
+
+    const result = await core.recallEffectiveness({ window })
+    if (!result.ok) throw new Error(result.error)
+    if (opts.json) {
+        console.log(JSON.stringify(result))
+        return
+    }
+
+    const d = result.data!
+    const s = d.sample
+    console.log(`📈 召回效益（${d.window}；指名分數 ≥ ${d.useful_threshold} 算有用，只計 explicit 回報）`)
+    console.log(`- 樣本：召回 ${s.recalls} 次；有命中組成 ${s.with_hit_refs} 次，舊紀錄 ${s.legacy} 次（沒有命中組成，不列入）；explicit 回報 ${s.explicit_scored} 次，其中指名命中 ${s.with_outcome_hits} 次`)
+    if (s.named_not_returned > 0) {
+        console.log(`  ↳ 回報指名了該次召回沒有回傳的記憶 ${s.named_not_returned} 筆，不算有用`)
+    }
+    console.log(`- 語意貢獻：有用的命中 ${d.semantic.useful_hits} 筆，其中只靠語意找到 ${d.semantic.vector_only} 筆（${pct(d.semantic.vector_only_rate)}）`)
+    console.log('- 來源：回傳次數／回報過的回傳／有用／有用率')
+    for (const row of d.sources) {
+        console.log(`  - ${row.source}: ${row.returned} / ${row.returned_scored} / ${row.useful} / ${pct(row.useful_rate)}`)
+    }
+    const zero = d.zero_utility.sources.filter((row) => row.returned > 0).map((row) => `${row.source} ${row.returned}`)
+    console.log(`- 零分召回 ${d.zero_utility.recalls} 次，回傳的命中來源：${zero.length > 0 ? zero.join('、') : '資料不足'}`)
+    console.log(`- 歷來覆蓋（不限期間）：explicit 平均 ≥ ${d.useful_threshold} 的記憶／可召回的記憶`)
+    for (const row of d.coverage) {
+        console.log(`  - ${row.source}: ${row.useful} / ${row.memories}（${pct(row.useful_rate)}）`)
+    }
+}
+
 export function registerStatsCommand(program: Command, paths: MemoriaPaths, core: MemoriaCore): void {
     program
         .command('stats')
         .description('Show session, event, and skill statistics')
         .option('--json', 'Machine-readable JSON output')
         .option('--zero-utility', 'List recalls reported useless or with no hits, instead of the totals')
-        .option('--window <duration>', 'Time window for --zero-utility, as P<n>D', 'P30D')
+        .option('--effectiveness', 'Report which recalled memories helped, by how they were found and their source')
+        .option('--window <duration>', 'Time window for --zero-utility and --effectiveness, as P<n>D', 'P30D')
         .option('--limit <n>', 'Max rows for --zero-utility', '20')
         .action(async (opts: StatsCommandOptions) => {
+            if (opts.zeroUtility && opts.effectiveness) {
+                throw new Error('--zero-utility and --effectiveness are separate reports; pass one of them')
+            }
+            if (opts.effectiveness) {
+                await printEffectiveness(core, opts)
+                return
+            }
             if (opts.zeroUtility) {
                 await printZeroUtility(paths, core, opts)
                 return

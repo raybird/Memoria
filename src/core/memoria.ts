@@ -13,6 +13,7 @@ import {
     extractSkills,
     queryStats,
     queryRecallTelemetry,
+    queryRecallEffectiveness,
     queryGovernanceReview,
     logRecallTelemetry,
     recordRecallOutcome,
@@ -113,6 +114,7 @@ import type {
     HealthStatus,
     StatsData,
     RecallTelemetryData,
+    RecallEffectivenessData,
     GovernanceReviewData,
     GovernanceReviewOptions,
     RecallOutcomeInput,
@@ -1005,6 +1007,19 @@ export class MemoriaCore {
             }
             initDatabase(this.paths.dbPath)
             const data = queryRecallTelemetry(this.paths.dbPath, options)
+            return { data, evidence: [], confidence: 1.0 }
+        })
+    }
+
+    // issue-52: which recalled memories helped, by how they were found and where they came from.
+    // Read-only; CLI only (`stats --effectiveness`).
+    async recallEffectiveness(options?: { window?: string }): Promise<MemoriaResult<RecallEffectivenessData>> {
+        return withResult('sqlite', async () => {
+            if (!existsSync(this.paths.dbPath)) {
+                throw new Error('Database not found. Run init first.')
+            }
+            initDatabase(this.paths.dbPath)
+            const data = queryRecallEffectiveness(this.paths.dbPath, options)
             return { data, evidence: [], confidence: 1.0 }
         })
     }

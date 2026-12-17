@@ -1,10 +1,10 @@
 import { existsSync } from '../paths.js'
-import { shortHash, normalizeSkillKey, parseCreatedAt, tokenizeQuery, buildCalibration, buildRouteUtility } from '../utils.js'
+import { shortHash, normalizeSkillKey, parseCreatedAt, tokenizeQuery, buildCalibration, buildRouteUtility, noteFingerprintOf } from '../utils.js'
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js'
 import { maskSecrets } from '../git/secret-filter.js'
 import { initDatabase } from './schema.js'
 import { withDb, runTransaction } from './connection.js'
-import type { StatsData, RecallTelemetryData, GovernanceReviewData, GovernanceReviewItem, GovernanceReviewOptions } from '../types.js'
+import type { StatsData, RecallTelemetryData, RecallEffectivenessData, EffectivenessSource, GovernanceReviewData, GovernanceReviewItem, GovernanceReviewOptions } from '../types.js'
 
 // Enough to read what was asked; a pasted document is not a query worth keeping.
 const QUERY_TEXT_MAX = 200
@@ -387,6 +387,180 @@ export function queryRecallTelemetry(
                 utility_score: r.utility_score == null ? undefined : Number(r.utility_score),
                 outcome_kind: r.outcome_kind ?? undefined,
                 observed_at: r.observed_at ?? undefined
+            }))
+        }
+    })
+}
+
+// issue-52: a named hit at or above this score counts as useful (approved 2026-12-16).
+const USEFUL_SCORE = 0.5
+const EFFECTIVENESS_SOURCES: EffectivenessSource[] =
+    ['note', 'git:merge', 'git:release', 'git:commit_range', 'git:branch', 'git:unknown', 'other']
+
+/** One memory per key: a note's session and event share one, everything else is its own id. */
+function memoryKey(id: string): string {
+    const fp = noteFingerprintOf(id)
+    return fp === null ? id : `note:${fp}`
+}
+
+/** The summary a git-promoted id hangs off: `gitsum-<summary>` or `gitdec-<summary>-<n>`. */
+function gitSummaryIdOf(id: string): string | null {
+    if (id.startsWith('gitsum-')) return id.slice('gitsum-'.length)
+    const dec = /^gitdec-(.+)-\d+$/.exec(id)
+    return dec ? dec[1] : null
+}
+
+function parseJsonArray<T>(text: string | null): T[] | null {
+    if (text === null) return null
+    try {
+        const value: unknown = JSON.parse(text)
+        return Array.isArray(value) ? value as T[] : null
+    } catch {
+        return null
+    }
+}
+
+const rate = (num: number, den: number): number | null => den > 0 ? Number((num / den).toFixed(4)) : null
+
+/**
+ * `stats --effectiveness` (issue-52). Reads the composition `recall()` and `feedback` now store
+ * (hit_refs / outcome_hits) to say which recalled memories helped: how many useful hits only the
+ * semantic index found, and how each source fares. Utility figures count explicit reports only —
+ * the adapter's reuse proxy writes outcome_hits too, and mixing the two is what UFL keeps apart.
+ * Sources are classified here, at report time, so recall never pays for a lookup.
+ */
+export function queryRecallEffectiveness(dbPath: string, options?: { window?: string }): RecallEffectivenessData {
+    return withDb(dbPath, { readonly: true }, (db) => {
+        const window = options?.window && /^P\d+D$/.test(options.window) ? options.window : 'P30D'
+        const days = Number(/^P(\d+)D$/.exec(window)?.[1] ?? '30')
+        const sinceIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+
+        const summaryTypes = new Map<string, string>()
+        for (const row of db.prepare('SELECT id, summary_type FROM git_summaries').all() as Array<{ id: string; summary_type: string }>) {
+            summaryTypes.set(row.id, row.summary_type)
+        }
+        const sourceOf = (id: string): EffectivenessSource => {
+            if (noteFingerprintOf(id) !== null) return 'note'
+            const summaryId = gitSummaryIdOf(id)
+            if (summaryId === null) return 'other'
+            const type = summaryTypes.get(summaryId)
+            const source = `git:${type}` as EffectivenessSource
+            return type !== undefined && EFFECTIVENESS_SOURCES.includes(source) && source !== 'git:unknown' ? source : 'git:unknown'
+        }
+        const tally = () => new Map<EffectivenessSource, number>(EFFECTIVENESS_SOURCES.map((s) => [s, 0]))
+        const bump = (m: Map<EffectivenessSource, number>, s: EffectivenessSource): void => { m.set(s, (m.get(s) ?? 0) + 1) }
+
+        const rows = db.prepare(`
+            SELECT utility_score, outcome_kind, hit_refs, outcome_hits
+            FROM recall_telemetry
+            WHERE created_at >= ? AND route_mode <> 'skipped'
+        `).all(sinceIso) as Array<{ utility_score: number | null; outcome_kind: string | null; hit_refs: string | null; outcome_hits: string | null }>
+
+        const sample = { recalls: rows.length, with_hit_refs: 0, legacy: 0, explicit_scored: 0, with_outcome_hits: 0, named_not_returned: 0 }
+        let usefulHits = 0
+        let vectorOnly = 0
+        const returned = tally()
+        const returnedScored = tally()
+        const useful = tally()
+        const zeroReturned = tally()
+        let zeroRecalls = 0
+
+        for (const row of rows) {
+            const refs = parseJsonArray<{ id?: unknown; vector_only?: unknown }>(row.hit_refs)
+            if (refs === null) {
+                sample.legacy += 1
+                continue
+            }
+            sample.with_hit_refs += 1
+            // A recall returns a note pair once (issue-34); keyed anyway so a pair can never count twice.
+            const byKey = new Map<string, { source: EffectivenessSource; vectorOnly: boolean }>()
+            for (const ref of refs) {
+                if (typeof ref?.id !== 'string' || !ref.id) continue
+                const key = memoryKey(ref.id)
+                if (!byKey.has(key)) byKey.set(key, { source: sourceOf(ref.id), vectorOnly: ref.vector_only === true })
+            }
+            for (const hit of byKey.values()) bump(returned, hit.source)
+
+            const scored = row.outcome_kind === 'explicit' && row.utility_score !== null
+            if (!scored) continue
+            sample.explicit_scored += 1
+            for (const hit of byKey.values()) bump(returnedScored, hit.source)
+            if (Number(row.utility_score) === 0) {
+                zeroRecalls += 1
+                for (const hit of byKey.values()) bump(zeroReturned, hit.source)
+            }
+
+            const named = parseJsonArray<{ id?: unknown; score?: unknown }>(row.outcome_hits)
+            if (named === null) continue
+            sample.with_outcome_hits += 1
+            const counted = new Set<string>()
+            for (const n of named) {
+                if (typeof n?.id !== 'string' || !n.id || typeof n.score !== 'number') continue
+                const key = memoryKey(n.id)
+                if (counted.has(key)) continue
+                counted.add(key)
+                const hit = byKey.get(key)
+                if (!hit) {
+                    sample.named_not_returned += 1
+                    continue
+                }
+                if (n.score < USEFUL_SCORE) continue
+                usefulHits += 1
+                if (hit.vectorOnly) vectorOnly += 1
+                bump(useful, hit.source)
+            }
+        }
+
+        // All time: every memory recall can return (recall_fts), and the explicit utility each has
+        // accrued — summed over a note's pair, since that is one memory.
+        const memories = new Map<string, EffectivenessSource>()
+        for (const row of db.prepare('SELECT DISTINCT ref_id FROM recall_fts').all() as Array<{ ref_id: string }>) {
+            const key = memoryKey(row.ref_id)
+            if (!memories.has(key)) memories.set(key, sourceOf(row.ref_id))
+        }
+        const explicit = new Map<string, { n: number; sum: number }>()
+        for (const row of db.prepare('SELECT ref_id, explicit_observations, explicit_sum FROM memory_utility WHERE explicit_observations > 0')
+            .all() as Array<{ ref_id: string; explicit_observations: number; explicit_sum: number }>) {
+            const key = memoryKey(row.ref_id)
+            if (!memories.has(key)) continue
+            const acc = explicit.get(key) ?? { n: 0, sum: 0 }
+            acc.n += Number(row.explicit_observations)
+            acc.sum += Number(row.explicit_sum)
+            explicit.set(key, acc)
+        }
+        const memoryCount = tally()
+        const usefulMemories = tally()
+        for (const [key, source] of memories) {
+            bump(memoryCount, source)
+            const acc = explicit.get(key)
+            if (acc && acc.sum / acc.n >= USEFUL_SCORE) bump(usefulMemories, source)
+        }
+
+        // git:unknown is listed only where something landed in it; every other source always is.
+        const listed = (...maps: Array<Map<EffectivenessSource, number>>) =>
+            EFFECTIVENESS_SOURCES.filter((s) => s !== 'git:unknown' || maps.some((m) => (m.get(s) ?? 0) > 0))
+
+        return {
+            window,
+            useful_threshold: USEFUL_SCORE,
+            sample,
+            semantic: { useful_hits: usefulHits, vector_only: vectorOnly, vector_only_rate: rate(vectorOnly, usefulHits) },
+            sources: listed(returned, returnedScored, useful).map((source) => ({
+                source,
+                returned: returned.get(source) ?? 0,
+                returned_scored: returnedScored.get(source) ?? 0,
+                useful: useful.get(source) ?? 0,
+                useful_rate: rate(useful.get(source) ?? 0, returnedScored.get(source) ?? 0)
+            })),
+            zero_utility: {
+                recalls: zeroRecalls,
+                sources: listed(zeroReturned).map((source) => ({ source, returned: zeroReturned.get(source) ?? 0 }))
+            },
+            coverage: listed(memoryCount, usefulMemories).map((source) => ({
+                source,
+                memories: memoryCount.get(source) ?? 0,
+                useful: usefulMemories.get(source) ?? 0,
+                useful_rate: rate(usefulMemories.get(source) ?? 0, memoryCount.get(source) ?? 0)
             }))
         }
     })

@@ -557,6 +557,36 @@ export type RecallTelemetryData = {
     routeUtility?: RouteUtilitySummary // observed utility per route over the returned rows
 }
 
+/** Where a recalled memory came from (issue-52), decided from its id at report time. A note's
+ *  `note-`/`noteev-` pair is one memory; a git memory takes its summary's `summary_type`, or
+ *  `git:unknown` once that summary is gone. */
+export type EffectivenessSource =
+    'note' | 'git:merge' | 'git:release' | 'git:commit_range' | 'git:branch' | 'git:unknown' | 'other'
+
+/** `stats --effectiveness` (issue-52). Every rate is `null`, never 0, when its denominator is 0. */
+export type RecallEffectivenessData = {
+    window: string
+    /** A named hit counts as useful at or above this score. */
+    useful_threshold: number
+    sample: {
+        /** Recalls in the window; adaptive-gate skips are not recalls. */
+        recalls: number
+        with_hit_refs: number
+        /** Written before hit_refs existed; left out of every figure below. */
+        legacy: number
+        /** With hit_refs and an explicit score — the base of every utility figure. */
+        explicit_scored: number
+        with_outcome_hits: number
+        /** Hits a report named that its recall never returned; not counted as useful. */
+        named_not_returned: number
+    }
+    semantic: { useful_hits: number; vector_only: number; vector_only_rate: number | null }
+    sources: Array<{ source: EffectivenessSource; returned: number; returned_scored: number; useful: number; useful_rate: number | null }>
+    zero_utility: { recalls: number; sources: Array<{ source: EffectivenessSource; returned: number }> }
+    /** All time, from memory_utility: memories whose explicit average reached the threshold. */
+    coverage: Array<{ source: EffectivenessSource; memories: number; useful: number; useful_rate: number | null }>
+}
+
 export type GovernanceReviewOptions = {
     project?: string
     scope?: string

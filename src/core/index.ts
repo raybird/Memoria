@@ -124,7 +124,7 @@ export type {
     BriefData, BriefDecision, BriefMemory, BriefRepository,
     MemoryRetention, MemorySensitivity, MemoryAttributes,
     CalibrationSummary, CalibrationBucket, RouteUtilitySummary, RouteUtilityRow,
-    RecallTelemetryPoint, RecallTelemetryData,
+    RecallTelemetryPoint, RecallTelemetryData, EffectivenessSource, RecallEffectivenessData,
     GovernanceReviewOptions, GovernanceReviewItem, GovernanceReviewData,
     MemoryIndexBuildOptions, MemoryIndexBuildResult,
     UpsertSourceInput, UpsertWikiPageInput, UpsertWikiPageSourceLinkInput,
