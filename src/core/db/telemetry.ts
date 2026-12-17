@@ -118,6 +118,19 @@ export function recordRecallOutcome(
             .prepare(`UPDATE recall_telemetry SET utility_score = ?, outcome_kind = ?, observed_at = ? WHERE id = ?`)
             .run(score, outcome.signal, nowIso, recallId)
 
+        // issue-52: which hits this report named, beside the score it overwrote. Rewritten on every
+        // report — NULL when it named none — so it always belongs to the current utility_score.
+        // Measurement only: a failure here must not fail the feedback.
+        const named = Array.isArray(outcome.hits)
+            ? outcome.hits
+                .filter((h) => h && typeof h.id === 'string' && h.id && typeof h.utilityScore === 'number' && Number.isFinite(h.utilityScore))
+                .map((h) => ({ id: h.id, score: Math.min(1, Math.max(0, h.utilityScore)) }))
+            : []
+        try {
+            db.prepare(`UPDATE recall_telemetry SET outcome_hits = ? WHERE id = ?`)
+                .run(named.length > 0 ? JSON.stringify(named) : null, recallId)
+        } catch { /* outcome_hits is measurement only */ }
+
         // UFL Phase 3: attribute per-hit utility to individual memories so recall ranking / prune
         // retention can act on it. Additive & fail-open — accrues only when hits are supplied.
         // Phase 3(a): an EXPLICIT host signal is accumulated in its OWN columns, never mixed with the

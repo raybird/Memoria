@@ -48,8 +48,12 @@
      - 綠燈：`logRecallTelemetry` 的 input 加選用的 `hits`，在 query_text 之後另一句 UPDATE 寫入，並有自己的 try/catch；`recall()` 傳入回傳給呼叫端的 `hits`，`vectorOnly` 取「沒有 `relevance`」，略過查詢（skipped）的路徑傳 `[]`，讓「沒有 `hit_refs`」只代表變更前的舊紀錄。`rrfFuse` 對兩路都找到的命中保留關鍵字那列，所以這種命中有 `relevance`，不會被標為語意獨有。整個測試檔 pass 7、fail 0，步驟 1 的基準不變。
      - SCN-006：測試在資料表上建 trigger，讓任何寫入 `hit_refs` 的 UPDATE 都 RAISE，斷言 recall 回傳與基準相同、`recall_id` 仍在且那一列存在。反證：暫時拿掉內層 try/catch，命中仍由外層 catch 回傳，但 `recall_id` 遺失，這個測試失敗（pass 6、fail 1）；還原後 pass 7。所以內層 catch 是為了保住 `recall_id`，讓後續 feedback 仍找得到這次召回。
      - 整合：`test-vector-recall.sh` 在 issue-9 段之後，對同一次 HTTP vector 召回讀 DB，斷言 `hit_refs` 等於回傳順序、C 為語意獨有而 A 不是。第一次整支執行時，隨機挑到的埠 24288 被本機一個無關的 python 行程佔用，在 seed 階段就失敗；重跑整支 exit 0（`[vector] ok`）。`pnpm run check` 通過。
-4. 📝 **SCN-002：回報寫入指名的命中** — 先寫斷言取得紅燈，再實作。相依：步驟 2。
+4. ✅ **SCN-002：回報寫入指名的命中** — 先寫斷言取得紅燈，再實作。相依：步驟 2。
    - 完成判準：`outcome_hits` 等於預期；步驟 1 的 `memory_utility` 基準不變；沒帶 hits 的回報維持 NULL。
+   - 完成證據：✅ 2026-12-17。
+     - 紅燈：新增 SCN-002 三個測試（指名兩筆、分數 0.9；沒帶 hits 維持 NULL；再回報覆寫）。未實作時「指名兩筆」與「再回報覆寫」失敗，「沒帶 hits」因欄位本來就是 NULL 而通過（pass 8、fail 2）。
+     - 綠燈：`recordRecallOutcome` 在原本的 UPDATE 之後另一句 UPDATE 寫 `outcome_hits`，只收 id 與分數有效的命中（與 `memory_utility` 的累加條件相同），分數同樣夾在 0 到 1。每次回報都重寫這一欄，沒指名命中時寫 NULL，所以它永遠對應目前的 `utility_score`；這比「沒帶 hits 就不動」多了一個情況：先指名、再不帶 hits 回報時會清成 NULL，測試有斷言。寫入有自己的 try/catch，失敗不影響 feedback。pass 10、fail 0；步驟 1 的 `memory_utility` 基準不變；`pnpm run check` 通過。
+     - 呼叫端：CLI `feedback`、HTTP `/v1/recall/:id/outcome` 與 SDK 都經過 core 的同一個方法。adapter 的 utility-shadow 會以 `signal: 'reuse'` 帶 hits 回報，也會寫入 `outcome_hits`，所以步驟 5 的報告只計 `outcome_kind = 'explicit'` 的列。
 5. 📝 **SCN-003、SCN-004、SCN-005：效益報告** — 建一份人工推導過答案的 fixture，例如 3 次召回、7 筆命中、2 筆語意獨有、其中 1 筆被指名有用，預期值直接寫成字面值，不用報告程式的算法重算。先寫報告查詢的單元測試取得紅燈，再實作 core 方法與 `stats --effectiveness`。CLI 的人讀與 `--json` 輸出在 `test-cli-memory.sh` 斷言。相依：步驟 3、4。
    - 完成判準：三個 Scenario 的斷言綠燈；含舊紀錄（沒有 `hit_refs`）與分母為 0 的情況；兩個旗標同時給時報錯。
 6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp 組，本機依地雷 M-4 清掉 `LIBSQL_URL` 等變數。更新文件：`docs/CLI.md`、`docs/CLI.zh-TW.md`（新旗標）；`docs/OPERATIONS.md`（migration 與兩個新欄位）；`docs/agents/architecture.md`（遙測記錄的內容）；`AGENTS.md`（MemoriaCore API 清單加 `recallEffectiveness`）。相依：步驟 2 到 5。

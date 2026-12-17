@@ -218,3 +218,53 @@ describe('SCN-006: a failed hit_refs write leaves recall as it was', () => {
         assert.deepEqual(telemetryRow(fx.dbPath, recallId), { hit_refs: null, outcome_hits: null })
     })
 })
+
+describe('SCN-002: feedback records the hits it named and their scores', () => {
+    let fx: Fixture
+    before(async () => { fx = await seed() })
+    after(() => {
+        useNoVector()
+        closeAllConnections()
+        rmSync(fx.home, { recursive: true, force: true })
+    })
+
+    async function vectorRecallId(): Promise<string> {
+        useFakeVectorHelper(fx.home)
+        const result = await fx.core.recall({ query: 'smoke 測試', top_k: 5, mode: 'vector' })
+        return result.meta.recall_id as string
+    }
+
+    it('names two hits with score 0.9', async () => {
+        const recallId = await vectorRecallId()
+        await fx.core.recordRecallOutcome(recallId, {
+            signal: 'explicit', utility_score: 0.9,
+            hits: [{ id: `note-${SMOKE}`, utility_score: 0.9 }, { id: `noteev-${SQLITE}`, utility_score: 0.9 }]
+        })
+        assert.deepEqual(JSON.parse(telemetryRow(fx.dbPath, recallId).outcome_hits as string), [
+            { id: `note-${SMOKE}`, score: 0.9 },
+            { id: `noteev-${SQLITE}`, score: 0.9 }
+        ])
+    })
+
+    it('a report without hits leaves outcome_hits NULL', async () => {
+        const recallId = await vectorRecallId()
+        await fx.core.recordRecallOutcome(recallId, { signal: 'explicit', utility_score: 0.4 })
+        assert.equal(telemetryRow(fx.dbPath, recallId).outcome_hits, null)
+    })
+
+    it('a second report replaces the first, as utility_score does', async () => {
+        const recallId = await vectorRecallId()
+        await fx.core.recordRecallOutcome(recallId, {
+            signal: 'explicit', utility_score: 0.9, hits: [{ id: `note-${SMOKE}`, utility_score: 0.9 }]
+        })
+        await fx.core.recordRecallOutcome(recallId, {
+            signal: 'explicit', utility_score: 0.2, hits: [{ id: `noteev-${SQLITE}`, utility_score: 0.2 }]
+        })
+        assert.deepEqual(JSON.parse(telemetryRow(fx.dbPath, recallId).outcome_hits as string), [
+            { id: `noteev-${SQLITE}`, score: 0.2 }
+        ])
+        // A re-report that names nothing clears it, so outcome_hits never belongs to an older score.
+        await fx.core.recordRecallOutcome(recallId, { signal: 'explicit', utility_score: 0 })
+        assert.equal(telemetryRow(fx.dbPath, recallId).outcome_hits, null)
+    })
+})
