@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-18
+
 ### Fixed
 - **Superseded memories no longer use up recall slots** (issue-53). Each route picked its `top_k` first and dropped superseded memories afterwards, leaving the freed slots empty, so the more often a topic was updated the less recall returned, down to nothing at all. All four modes now leave superseded memories out before picking, and live ones fill the result. Measured on a real database with 120 queries at `top_k` 5, answers cut short went from 14 to 0 (`keyword`), 13 to 0 (`hybrid`) and 16 to 0 (`vector`), and no answer got shorter. This covers the CLI, HTTP, SDK, the local UI's search and `wiki file-query`. Known limit: the semantic helper returns at most 100 index rows per query, and a memory can hold several of them. When superseded memories fill those rows, a memory only the semantic index finds can still be missing; from a `top_k` of about 34 on (the UI search uses 50) there is no room to spare.
 
