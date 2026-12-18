@@ -172,9 +172,10 @@ Feature: 被取代的記憶不佔召回名額
 | 2026-12-17 | 步驟 1～4 完成，待獨立審查 |
 | 2026-12-17 | 獨立審查 review-34d098d 判 RETURN TO execute-task（MUST FIX 1 項、SHOULD FIX 3 項、NICE TO HAVE 3 項），全部處理 |
 | 2026-12-17 | 增量覆審 review-5fde240 判 PASS（MUST FIX 與 SHOULD FIX 皆無，NICE TO HAVE 2 項），待使用者同意合併 |
+| 2026-12-18 | 使用者同意合併與推送；fast-forward 進 main；狀態改為已完成 |
 
 ---
 **建立日期**: 2026-12-17  
 **分級**: Medium（三條召回路由與標籤，多檔案但邏輯直觀；零新依賴、無 migration）  
 **風險**: Medium — recall 是共用核心路徑，承諾沒有取代標記時結果不變\
-**狀態**: 待審查
+**狀態**: 已完成
