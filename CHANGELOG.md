@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `commander` is upgraded to 15 (bundled into the CLI). Every command's help text is unchanged; an error for too many arguments now also lists the extra ones (`Expected 1 argument but got 3: a, b, c.`). Commander 15 needs Node 22.12, below Memoria's own 22.16 floor.
+- Build and CI tooling: `esbuild` 0.28.2, `actions/checkout` and `actions/setup-node` v7. `@types/node` now follows the oldest supported runtime (22) instead of 24, so the type check rejects Node APIs that 22.16 lacks; Dependabot skips its major updates, and TypeScript's, which TypeScript 7 needs a deliberate migration for.
+
 ## [3.1.1] - 2026-12-18
 
 ### Fixed

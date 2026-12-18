@@ -5,6 +5,14 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # Track the oldest supported runtime (engines.node >=22.16): types for a newer Node would let
+      # code use APIs that 22.16 lacks and still type-check.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 is the rewritten compiler and changes CLI behaviour (TS5112); adopt it on purpose, not weekly.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
