@@ -1,4 +1,4 @@
-import { describe, it, before, after } from 'node:test'
+import { describe, it, before, after, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,6 +6,7 @@ import path from 'node:path'
 import { MemoriaCore, resolveMemoriaPaths } from '../src/core/index.js'
 import { closeAllConnections, withDb } from '../src/core/db/connection.js'
 import { discardNewNote, dropSessionFromIndex } from '../src/core/db/index.js'
+import { clearSupersededBy, markSupersededBy } from '../src/core/db/memory-attributes.js'
 import type { RecallFilter } from '../src/core/types.js'
 
 // issue-54: how a decision's replacement is recorded, undone and shown. The baseline block pins what
@@ -439,6 +440,67 @@ describe('issue-54 SCN-005: marking an existing memory as replaced', () => {
         } finally {
             fx.dispose()
         }
+    })
+})
+
+describe('issue-54 TBD-5: the stored reason belongs to one replacement', () => {
+    let fx: Fixture
+    beforeEach(() => { fx = new Fixture() })
+    afterEach(() => fx.dispose())
+    const reasons = async (label: Label) => (await fx.core.memoryHistory(fx.session(label))).data?.entries
+        .map((entry) => `${fx.name(entry.id)}: ${entry.note}`)
+
+    it('a later replacement without a reason does not inherit the earlier one', async () => {
+        await fx.note('a')
+        await fx.note('b', { supersedes: fx.session('a'), supersedeNote: '乙比較便宜' })
+        await fx.note('a', { supersedes: fx.session('b') })
+        assert.ok(!fx.markers().some((row) => row.includes('note=')), fx.markers().join('\n'))
+        await fx.note('d', { supersedes: fx.session('a') })
+        assert.deepEqual(await reasons('d'), ['d: null', 'a: null', 'b: null'])
+    })
+
+    it('what mark --note said about the memory is not the reason it was replaced', async () => {
+        await fx.note('a')
+        await fx.core.markMemory(fx.session('a'), { retention: 'durable', note: '曾經造成停機' })
+        await fx.note('b', { supersedes: fx.session('a') })
+        assert.deepEqual(await reasons('b'), ['b: null', 'a: null'])
+        assert.deepEqual(fx.markers(), ['a.event by=b retention=durable', 'a.session by=b retention=durable'])
+    })
+
+    it('undoing a replacement takes its reason along, and a new note can be given with it', async () => {
+        await fx.note('a')
+        await fx.core.markMemory(fx.session('a'), { retention: 'durable' })
+        await fx.note('b', { supersedes: fx.session('a'), supersedeNote: '已停用，改用乙' })
+        await fx.core.markMemory(fx.event('a'), {}, { clearSuperseded: true })
+        assert.deepEqual(fx.markers(), ['a.event retention=durable', 'a.session retention=durable'])
+        await fx.core.markMemory(fx.session('a'), { superseded_by: fx.session('b'), note: '已停用，改用乙' })
+        await fx.core.markMemory(fx.session('a'), { note: '仍在使用' }, { clearSuperseded: true })
+        assert.deepEqual(fx.markers(), ['a.event retention=durable note=仍在使用', 'a.session retention=durable note=仍在使用'])
+    })
+
+    it('recording the same replacement again keeps its reason, or takes the new one', async () => {
+        await fx.note('a')
+        await fx.note('b', { supersedes: fx.session('a'), supersedeNote: '換了' })
+        await fx.note('b', { supersedes: fx.event('a') })
+        assert.deepEqual(await reasons('b'), ['b: null', 'a: 換了'])
+        await fx.note('b', { supersedes: fx.session('a'), supersedeNote: '換了，因為太貴' })
+        assert.deepEqual(await reasons('b'), ['b: null', 'a: 換了，因為太貴'])
+    })
+
+    it('a decision its git summary no longer lists keeps its own note, which is no reason either', async () => {
+        await fx.core.remember({
+            id: 'gitsum-sum_9', project: 'demo', summary: 'merge',
+            events: [{ id: 'gitdec-sum_9-0', type: 'DecisionMade', content: { decision: TEXT.a } }]
+        })
+        await fx.core.markMemory('gitdec-sum_9-0', { retention: 'durable', note: '曾經造成停機' })
+        const note = async () => (await fx.core.memoryHistory('gitdec-sum_9-0')).data?.entries.find((entry) => entry.id === 'gitdec-sum_9-0')?.note
+        withDb(fx.paths.dbPath, (db) => markSupersededBy(db, 'gitdec-sum_9-0', 'gitsum-sum_9'))
+        assert.equal(await note(), null)
+        withDb(fx.paths.dbPath, (db) => clearSupersededBy(db, 'gitdec-sum_9-0', 'gitsum-sum_9'))
+        assert.deepEqual(fx.markers(), ['gitdec-sum_9-0.ref retention=durable note=曾經造成停機'])
+        await fx.note('b')
+        await fx.core.markMemory('gitdec-sum_9-0', { superseded_by: fx.session('b'), note: '換了' })
+        assert.equal(await note(), '換了')
     })
 })
 

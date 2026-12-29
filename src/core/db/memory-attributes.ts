@@ -114,8 +114,10 @@ export function readReplacement(dbPath: string, refId: string): string | null {
     return withDb(dbPath, { readonly: true }, (db) => standingReplacement(db, refId))
 }
 
+/** Lift the replacement marker from both refs, and `note` with it: there it says why the memory was
+ *  replaced, which is wrong under a live memory (brief prints it) and under a later replacement. */
 function clearReplacement(db: DbConnection, refId: string): void {
-    const clear = db.prepare('UPDATE memory_attributes SET superseded_by = NULL, updated_at = ? WHERE ref_id = ? AND superseded_by IS NOT NULL')
+    const clear = db.prepare('UPDATE memory_attributes SET superseded_by = NULL, note = NULL, updated_at = ? WHERE ref_id = ?')
     const now = nowIso()
     for (const ref of [refId, ...notePairOf(refId)]) clear.run(now, ref)
 }
@@ -129,7 +131,10 @@ function clearReplacement(db: DbConnection, refId: string): void {
  *  stays hidden, and `supersededBy` names what hides it so the caller can say so.
  *
  *  A row holds one replacement, so a target replaced before loses the earlier one: `stillLive` names
- *  the memories in force that way, which this call leaves live beside `replacement`. */
+ *  the memories in force that way, which this call leaves live beside `replacement`.
+ *
+ *  `note` is why, for this replacement only: what the row said before goes, whether an earlier reason
+ *  or a `mark --note`, unless the same replacement is recorded again. */
 export function recordReplacement(
     dbPath: string,
     targets: string[],
@@ -140,7 +145,10 @@ export function recordReplacement(
     const targetKeys = new Set(targets.map(memoryKeyOf))
     return withDb(dbPath, (db) => runTransaction(db, () => {
         const earlier = new Set([...targetKeys].map((target) => standingReplacement(db, target)))
-        for (const ref of targets) writeAttributes(db, ref, { superseded_by: by, note })
+        for (const ref of targets) {
+            if (replacementOf(db, ref) !== by) clearReplacement(db, ref)
+            writeAttributes(db, ref, { superseded_by: by, note })
+        }
 
         const seen = new Set<string>()
         let revived = false
@@ -158,7 +166,7 @@ export function recordReplacement(
 }
 
 /** Lift whatever replacement marker `refId` carries and return what it named, or null when the memory
- *  was live and nothing was written. `note` stays: `mark --note` writes the same column. */
+ *  was live and nothing was written. */
 export function undoReplacement(dbPath: string, refId: string): string | null {
     return withDb(dbPath, (db) => runTransaction(db, () => {
         const was = replacementOf(db, refId)

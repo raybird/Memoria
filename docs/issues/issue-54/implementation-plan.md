@@ -9,7 +9,7 @@
   - 目標與取代者是同一則（含配對的 ref）時拒絕，在任何寫入之前判斷。
   - 寫入標記後，從取代者沿 `superseded_by` 往下走；若會走回目標，就清掉取代者自己的標記。以最後一次的指示為準，所以取代者一定是現行。沿途記錄走過的 ref，既有的循環資料不會造成無限迴圈。
   - 取代者被另一條無關的記憶取代時不處理，只在輸出說明它目前看不到（與 SCN-004 同一句）。
-- **撤銷**：`mark {id} --clear-superseded` 把該記憶兩個 ref 的 `superseded_by` 設為 NULL。`upsertMemoryAttributes` 的 COALESCE 無法清空，另寫一個更新；既有的 `clearSupersededBy` 要求指定取代者，仍留給 git 促升使用。`note` 保留，因為它也可能是 `mark --note` 寫的。
+- **撤銷**：`mark {id} --clear-superseded` 把該記憶兩個 ref 的 `superseded_by` 設為 NULL。`upsertMemoryAttributes` 的 COALESCE 無法清空，另寫一個更新；既有的 `clearSupersededBy` 要求指定取代者，仍留給 git 促升使用。`note` 一併清空：它和 `mark --note` 共用欄位，記錄取代時只存這一次的理由（TBD-5，2026-12-29 使用者決定，取代原本「保留」的設計）。
 - **旗標互斥**：`--superseded-by` 與 `--clear-superseded` 不能同時使用。`--superseded-by` 可搭配既有的 `--note`。
 - **相近記憶**：新檔 `src/core/db/similar-notes.ts`，唯讀連線。
   - 候選：同專案、現行的 `DecisionMade`／`SkillLearned` event，不含自己。取決策或技能的主文，不含理由。
@@ -79,7 +79,7 @@
 | 發現 | 處理 | 證據 |
 |---|---|---|
 | M-1 | 已修：取代者被標成取代自己或卡在循環裡時，記錄取代會一併恢復它；印出的指令改用 `--clear-superseded` | `tests/supersession.test.ts` 與 (Y) 段，修正前紅燈，印出的指令照原樣執行 |
-| M-2 | 待使用者決定（README TBD-5） | — |
+| M-2 | 已修，依使用者 2026-12-29 對 TBD-5 的決定：記錄取代時 `note` 只存這次的理由，沒給就清空；撤銷與恢復時清空；同一次取代重複記錄時保留。git 促升不寫理由，使用者寫的說明保留，`history` 不把它當理由 | `tests/supersession.test.ts` 的 TBD-5 區塊修正前 fail 4；(X) 段確認撤銷後 BRIEF 不再印出理由 |
 | S-1 | 已修：取代鏈末端連續多則被刪除時，`history` 找出仍存在的第一批並附復原指令 | (Z) 段 |
 | S-2 | 已修：對照改成「只列最近 3 則」與「別則取代的舊記憶」 | 步驟 3 的數字 |
 | S-3 | 已修：回傳 `stillLive`，輸出指出仍是現行的另一則與指令；architecture.md、OPERATIONS.md 同步 | 單元測試與 (Y) 段，修正前紅燈 |
@@ -91,7 +91,7 @@
 | N-5 | 已修：空的資料根執行 `history` 不建立任何檔案 | 單元測試，修正前紅燈 |
 | N-6 | 已補 README 的檔案清單與步驟 4 的差異 | — |
 
-修正後（2026-12-29，lockfile 版本的依賴）重跑步驟 6 的全部檢查：35 支腳本、型別檢查、建置、文件與技能檔檢查都通過，`pnpm run test:unit` pass 160、fail 0。對新邏輯做 8 個變異，全部有測試失敗（其中一個先補了測試）。
+修正後（2026-12-29，lockfile 版本的依賴）重跑步驟 6 的全部檢查：35 支腳本、型別檢查、建置、文件與技能檔檢查都通過，`pnpm run test:unit` pass 165、fail 0（含 M-2 的修正）。對新邏輯做 12 個變異，全部有測試失敗（其中一個先補了測試）。
 
 `tests/supersession.test.ts` 原有「資料裡的循環」測試斷言取代者維持隱藏，那正是 M-1 的錯誤結果；改成循環不包含取代者的情況，仍驗證不會無限迴圈。
 

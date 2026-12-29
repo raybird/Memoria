@@ -628,7 +628,14 @@ has "clear output" "原本被 $B_ID 取代" "$OUT"
 expect "live after clear" "$(live)" "$(printf '%s\n' "$A_ID" "$B_ID" | sort | paste -sd,)"
 if OUT=$("$CLI" mark "$A_ID" --clear-superseded 2>&1); then echo "  ✗ clearing a live memory accepted"; exit 1; fi
 has "clear live" "not superseded" "$OUT"
-echo "  replaced, undone; unknown ids and a live memory are refused"
+"$CLI" mark "$A_ID" --durable --superseded-by "$B_ID" --note "已停用，改用乙" >/dev/null
+"$CLI" mark "$A_ID" --clear-superseded >/dev/null
+"$CLI" brief --project demo >/dev/null
+BRIEF=$(cat "$MEMORIA_HOME/knowledge/BRIEF.md")
+has "pinned again" "快取層採用方案甲" "$(section "## 常駐約束（pinned）" "$MEMORIA_HOME/knowledge/BRIEF.md")"
+if grep -q "已停用" <<<"$BRIEF"; then echo "  ✗ brief still prints why it was replaced: $BRIEF"; exit 1; fi
+"$CLI" mark "$A_ID" --episodic >/dev/null
+echo "  replaced, undone (reason included); unknown ids and a live memory are refused"
 
 echo "[attributes] (Y) issue-54 SCN-003/SCN-004 going back to an earlier decision"
 "$CLI" mark "$A_ID" --superseded-by "$B_ID" >/dev/null

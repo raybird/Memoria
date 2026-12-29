@@ -14,7 +14,7 @@ type Replacements = {
     by: Map<string, string>
     /** memory → what it replaced directly */
     replaced: Map<string, Set<string>>
-    /** memory → the note stored with its marker */
+    /** memory → why it was replaced */
     notes: Map<string, string>
 }
 
@@ -28,7 +28,10 @@ function loadReplacements(db: DbConnection): Replacements {
         const memory = memoryKeyOf(row.ref_id)
         const replacement = memoryKeyOf(row.superseded_by)
         all.by.set(memory, replacement)
-        if (row.note) all.notes.set(memory, row.note)
+        // Git promotion replaces a decision its summary no longer lists by that summary and gives no
+        // reason, so a note there is the memory's own, from `mark --note`.
+        const dropped = memory.startsWith(`gitdec-${replacement.replace(/^gitsum-/, '')}-`)
+        if (row.note && !dropped) all.notes.set(memory, row.note)
         const known = all.replaced.get(replacement)
         if (known) known.add(memory)
         else all.replaced.set(replacement, new Set([memory]))

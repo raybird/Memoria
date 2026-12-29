@@ -250,6 +250,11 @@ Operational notes:
   --supersedes B` or `mark B --superseded-by A` brings A back and hides B. Repeating A's text without the
   flag changes nothing, and the output says which memory hides it and the command that goes back. In a
   longer chain (A→B→C), replace the live end C: replacing B leaves both A and C live, and the output says so.
+- **A reason belongs to one replacement** (issue-54). `--supersede-note`, or `--note` with
+  `mark --superseded-by`, is stored in the same field as `mark --note`. Recording a replacement therefore
+  drops the note the replaced memory had, and undoing it, or going back, drops the reason: `history` never
+  shows the reason of another replacement, and `brief` never prints one under a memory that is live again.
+  Recording the same replacement again keeps the reason unless a new one is given.
 - **Memories hidden by an older version.** Up to v3.1.1 a memory could be marked as replaced by itself, or
   two could replace each other, and all of them left recall. `history <ref>` says so and prints the
   `mark … --clear-superseded` command that restores one.

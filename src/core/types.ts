@@ -462,7 +462,7 @@ export type MemoryHistoryEntry = {
     text: string | null
     rationale: string | null
     superseded_by: string | null
-    note: string | null    // stored with the replacement marker (--supersede-note)
+    note: string | null    // why it was replaced (--supersede-note, mark --superseded-by --note)
     missing?: true
 }
 

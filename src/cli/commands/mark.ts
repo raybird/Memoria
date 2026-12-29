@@ -28,8 +28,8 @@ export function registerMarkCommand(program: Command, core: MemoriaCore): void {
         .option('--episodic', 'Explicitly time-bound')
         .option(`--sensitivity <level>`, `Mark sensitivity: ${SENSITIVITIES.join('|')} (drives export --redact)`)
         .option('--superseded-by <refId>', 'Record that another existing memory replaced this one (what remember --supersedes records)')
-        .option('--clear-superseded', 'Undo a replacement: the memory returns to recall and brief')
-        .option('--note <text>', 'Why this marker was applied')
+        .option('--clear-superseded', 'Undo a replacement and drop its reason: the memory returns to recall and brief')
+        .option('--note <text>', 'Why this marker was applied; with --superseded-by, why it was replaced')
         .option('--json', 'Machine-readable JSON output')
         .action(async (refId: string, options: MarkCommandOptions) => {
             if (options.durable && options.episodic) {

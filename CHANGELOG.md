@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - **A memory can no longer be replaced by itself.** `remember "<same text>" --supersedes <its own id>` was accepted and removed the memory from recall and brief; it is now refused before anything is written.
 
 ### Compatibility and upgrade
+- Recording a replacement now drops the note the replaced memory had, including one from `mark --note`, instead of keeping it when no `--supersede-note` is given; undoing a replacement drops its reason. The two share one field, and keeping it made `history` show the wrong reason and `brief` print "no longer used" under a memory that was live again.
 - No migration. Without replacement markers, recall output is unchanged; `remember` output changes only when something similar is found.
 - Memories an older version already hid this way stay hidden until you decide: `memoria history <ref>` says what happened and prints the `mark … --clear-superseded` command.
 
