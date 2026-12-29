@@ -7,7 +7,7 @@ import { withDb } from './connection.js'
 import { parseDecisionEvent, parseSkillEvent } from '../extract.js'
 import type { MemoryHistoryData, MemoryHistoryEntry } from '../types.js'
 import { notePairOf } from '../utils.js'
-import { attributesTableExists, memoryKeyOf } from './memory-attributes.js'
+import { attributesTableExists, isDroppedBySummary, memoryKeyOf } from './memory-attributes.js'
 
 type Replacements = {
     /** memory → what replaced it */
@@ -28,10 +28,8 @@ function loadReplacements(db: DbConnection): Replacements {
         const memory = memoryKeyOf(row.ref_id)
         const replacement = memoryKeyOf(row.superseded_by)
         all.by.set(memory, replacement)
-        // Git promotion replaces a decision its summary no longer lists by that summary and gives no
-        // reason, so a note there is the memory's own, from `mark --note`.
-        const dropped = memory.startsWith(`gitdec-${replacement.replace(/^gitsum-/, '')}-`)
-        if (row.note && !dropped) all.notes.set(memory, row.note)
+        // No reason is stored when a summary drops a decision: a note there is its own, from `mark --note`.
+        if (row.note && !isDroppedBySummary(memory, replacement)) all.notes.set(memory, row.note)
         const known = all.replaced.get(replacement)
         if (known) known.add(memory)
         else all.replaced.set(replacement, new Set([memory]))
@@ -103,7 +101,7 @@ export function queryMemoryHistory(dbPath: string, refId: string): MemoryHistory
         // is older than what it replaced. A deleted memory has no date and holds nothing back.
         const date = (memory: string): string => read(memory).timestamp ?? '9999'
         const listed = new Set([newest])
-        const ready = new Set(replaced.get(newest))
+        const ready = new Set<string>()
         for (let at: string | undefined = newest; at !== undefined;) {
             for (const older of replaced.get(at) ?? []) if (!listed.has(older)) ready.add(older)
             at = [...ready].sort((a, b) => date(b).localeCompare(date(a)) || a.localeCompare(b))[0]

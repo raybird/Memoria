@@ -86,6 +86,7 @@ export {
 export type { MemoryAttributePatch } from './memory-attributes.js'
 export { findSimilarMemories } from './similar-notes.js'
 export { countReplaced, queryMemoryHistory } from './memory-history.js'
+export { isDroppedBySummary } from './memory-attributes.js'
 export type { BriefOptions } from './brief.js'
 export { closeAllConnections } from './connection.js'
 export { queryMemoryPage, queryMemoryDetail, queryMemoryFacets } from './memory-browser.js'

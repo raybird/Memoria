@@ -183,7 +183,6 @@ const DEFAULT_SYNC_WAIT_MS = 120_000
 // setInterval's ceiling: Node replaces a longer delay with 1 ms, which would renew every tick.
 const MAX_TIMER_MS = 2 ** 31 - 1
 
-// A positive number of milliseconds from the environment, else the default.
 /** Only the fields that have something to say, so a result reads as it did before issue-54 otherwise. */
 function standingFields(
     standing: ReturnType<typeof recordReplacement>
@@ -195,6 +194,7 @@ function standingFields(
     }
 }
 
+// A positive number of milliseconds from the environment, else the default.
 function envMs(name: string, fallback: number): number {
     const fromEnv = Number(process.env[name])
     return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : fallback

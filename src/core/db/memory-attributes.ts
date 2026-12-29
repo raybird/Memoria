@@ -95,9 +95,16 @@ function replacementOf(db: DbConnection, refId: string): string | null {
     return null
 }
 
+/** Git promotion marks a decision its summary no longer lists as replaced by that summary, without a
+ *  reason. The summary is no rival decision: replacing it would hide everything else it says. */
+export function isDroppedBySummary(refId: string, replacement: string): boolean {
+    return replacement.startsWith('gitsum-') && refId.startsWith(`gitdec-${replacement.slice('gitsum-'.length)}-`)
+}
+
 /** The memory in force instead of `refId`, or null while `refId` is live: the far end of the chain,
  *  since that is what has to be replaced to go back. Skips memories that no longer exist, unless none
- *  does; in a loop nothing is in force, so the direct replacement is named. */
+ *  does; in a loop nothing is in force, so the direct replacement is named. A chain that reaches a
+ *  decision dropped by its summary ends at the decision. */
 function standingReplacement(db: DbConnection, refId: string): string | null {
     const direct = replacementOf(db, refId)
     const seen = new Set([memoryKeyOf(refId)])
@@ -106,6 +113,7 @@ function standingReplacement(db: DbConnection, refId: string): string | null {
         if (seen.has(at)) return direct
         seen.add(at)
         if (refExists(db, at)) standing = at
+        if (isDroppedBySummary(at, replacementOf(db, at) ?? '')) break
     }
     return standing ?? direct
 }
@@ -144,7 +152,10 @@ export function recordReplacement(
     const by = memoryKeyOf(replacement)
     const targetKeys = new Set(targets.map(memoryKeyOf))
     return withDb(dbPath, (db) => runTransaction(db, () => {
-        const earlier = new Set([...targetKeys].map((target) => standingReplacement(db, target)))
+        const earlier = new Set([...targetKeys].map((target) => {
+            const standing = standingReplacement(db, target)
+            return standing !== null && isDroppedBySummary(target, standing) ? null : standing
+        }))
         for (const ref of targets) {
             if (replacementOf(db, ref) !== by) clearReplacement(db, ref)
             writeAttributes(db, ref, { superseded_by: by, note })
@@ -153,7 +164,7 @@ export function recordReplacement(
         const seen = new Set<string>()
         let revived = false
         for (let at = replacementOf(db, by); at !== null && !seen.has(at) && !revived; at = replacementOf(db, at)) {
-            revived = at === by || targetKeys.has(at)
+            revived = at === by   // through a target, which now points at `by`, or a loop left in the data
             seen.add(at)
         }
         if (revived) clearReplacement(db, by)

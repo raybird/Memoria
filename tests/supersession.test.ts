@@ -320,6 +320,61 @@ describe('issue-54 SCN-003: going back to an earlier decision', () => {
         }
     })
 
+    it('follows the earlier chain to its live end', async () => {
+        const fx = new Fixture()
+        try {
+            await fx.note('a')
+            await fx.note('b', { supersedes: fx.session('a') })
+            await fx.note('c', { supersedes: fx.session('b') })
+            assert.deepEqual((await fx.note('d', { supersedes: fx.session('a') })).stillLive?.map((id) => fx.name(id)), ['c'])
+        } finally {
+            fx.dispose()
+        }
+    })
+
+    it('names no other live memory when there is none to act on', async () => {
+        const fx = new Fixture()
+        try {
+            for (const label of ['a', 'b', 'c', 'd'] as const) await fx.note(label)
+            // The same replacement again: b is the replacement, not another one beside it.
+            await fx.note('b', { supersedes: fx.session('a') })
+            assert.equal((await fx.note('b', { supersedes: fx.session('a') })).stillLive, undefined)
+            // c replaced both a and b: it hides b, which is said once, as supersededBy.
+            fx.markRaw('a', 'c')
+            fx.markRaw('b', 'c')
+            const hidden = await fx.note('b', { supersedes: fx.session('a') })
+            assert.equal(fx.name(hidden.supersededBy ?? ''), 'c')
+            assert.equal(hidden.stillLive, undefined)
+            // The earlier replacement has been deleted.
+            fx.markRaw('a', 'c')
+            fx.forget('c')
+            assert.equal((await fx.note('d', { supersedes: fx.session('a') })).stillLive, undefined)
+        } finally {
+            fx.dispose()
+        }
+    })
+
+    it('never offers a git summary as the memory to replace', async () => {
+        const fx = new Fixture()
+        try {
+            await fx.core.remember({
+                id: 'gitsum-sum_9', project: 'demo', summary: 'merge',
+                events: [{ id: 'gitdec-sum_9-0', type: 'DecisionMade', content: { decision: TEXT.a } }]
+            })
+            await fx.note('b')
+            await fx.core.markMemory(fx.session('b'), { superseded_by: 'gitdec-sum_9-0' })
+            withDb(fx.paths.dbPath, (db) => markSupersededBy(db, 'gitdec-sum_9-0', 'gitsum-sum_9'))
+            // b is hidden by the decision; the summary that dropped the decision did not replace b.
+            assert.equal((await fx.note('b')).supersededBy, 'gitdec-sum_9-0')
+            // Neither is the summary another decision in force beside a note that replaces the dropped one.
+            const taken = await fx.note('c', { supersedes: 'gitdec-sum_9-0' })
+            assert.equal(taken.stillLive, undefined)
+            assert.equal(taken.supersededBy, undefined)
+        } finally {
+            fx.dispose()
+        }
+    })
+
     it('does not call an earlier replacement live when it is hidden itself', async () => {
         const fx = new Fixture()
         try {

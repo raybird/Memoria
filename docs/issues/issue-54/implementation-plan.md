@@ -72,7 +72,7 @@
      - `ci.yml` 的 core、adapters、wiki、http-mcp、repo 五組共 31 支腳本，加上 `test-npm-install.sh`、`test-installer-platform.sh`、`test-service-manager.sh`，全部 exit 0。`test-memory-browser.sh` 有效能門檻，單獨執行，10004 筆事件的 p95 為 13.9 ms。
      - `pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`release:docs-check`、`check-deployed-skill-sync.mjs` 都通過；`pnpm run test:unit` pass 155、fail 0。
      - `detect_changes` 標為 critical，原因是 `recall`、`rememberNote`、`MemoriaCore` 在多條流程上；受影響的流程（CLI、HTTP、UI 的 recall，remember，mark）都在上述腳本的範圍內。
-     - 未執行：Node 22.16.0 的 `min-node-smoke` 與 `test-no-clone-install.sh`（需要先產生發版套件），由 CI 執行。
+     - 當時未執行 Node 22.16.0 的 `min-node-smoke` 與 `test-no-clone-install.sh`；已於增量複審後補跑，見下方「增量複審建議的修正」。
 
 ### 第一次審查的修正（review-3ca3a53）
 
@@ -94,6 +94,20 @@
 修正後（2026-12-29，lockfile 版本的依賴）重跑步驟 6 的全部檢查：35 支腳本、型別檢查、建置、文件與技能檔檢查都通過，`pnpm run test:unit` pass 165、fail 0（含 M-2 的修正）。對新邏輯做 12 個變異，全部有測試失敗（其中一個先補了測試）。
 
 `tests/supersession.test.ts` 原有「資料裡的循環」測試斷言取代者維持隱藏，那正是 M-1 的錯誤結果；改成循環不包含取代者的情況，仍驗證不會無限迴圈。
+
+### 增量複審建議的修正（review-ed7a630）
+
+| 發現 | 處理 | 證據 |
+|---|---|---|
+| S-1 | 已修：被自己的摘要剔除的決策，不再把摘要當成仍現行的另一則；提醒附日期與開頭文字。同一成因另有兩個出口一併修正：這種決策當取代者時改印 `--clear-superseded`；要改回被這種決策取代的筆記時，指令指向決策而不是摘要 | 單元測試修正前紅燈（actual `gitsum-sum_9`）；(Y) 段照印出的指令比對 |
+| S-2 | 已補四個條件的斷言 | 分別改壞，測試都失敗 |
+| N-1 | 已修：`-` 開頭的 id 放在 `--` 之後；補單引號與 `$()` 的測試 | (Z) 段執行印出的指令 |
+| N-2、N-3 | 已整理：`standingFields` 移到 `envMs` 的註解之前，刪除兩處多餘邏輯 | 既有測試不變 |
+| N-4 | 已修：恢復訊息改成「它先前的取代標記已解除」，各種原因都成立 | — |
+| N-5 | 已補：部署用 skill 與 README 風險段寫明說明文字救不回來 | — |
+| N-6 | 已在 README 的 TBD-5 註明是實作補充 | — |
+
+修正後（2026-12-29）重跑全部檢查：35 支腳本、型別檢查、建置、文件與技能檔檢查都通過，`pnpm run test:unit` pass 168、fail 0。另在隔離副本補跑先前只由 CI 執行的兩項：Node 22.16.0 的建置、單元測試（pass 168、fail 0）與 `test-smoke.sh`；`release:package` 加 `test-no-clone-install.sh`，都通過。對這次的條件做 10 個變異，全部有測試失敗。
 
 ## 測試策略
 

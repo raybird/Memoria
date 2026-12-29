@@ -85,6 +85,8 @@ export {
     applyMemoryAttributes,
     memoryRefExists,
     findSimilarMemories,
+    isDroppedBySummary,
+    queryMemoryHistory,
     closeAllConnections
 } from './db/index.js'
 export { resolveRepositoryIdentity, normalizeRemoteUrl } from './git/identity.js'

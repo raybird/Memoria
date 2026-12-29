@@ -667,13 +667,22 @@ for left in "$B_ID 被標成取代自己" "note-gone $B_ID 目前被 note-gone �
 done
 C_ID=$("$CLI" remember "快取層採用方案丙" --project demo --supersedes "$B_ID" --json | sid)
 OUT=$("$CLI" remember "快取層採用方案甲" --project demo --supersedes "$B_ID")
-has "replacing the middle of a chain" "$C_ID 先前也取代了" "$OUT"
+has "replacing the middle of a chain" "$C_ID 先前也取代了同一則記憶，仍是現行：$(date -u +%F) 快取層採用方案丙" "$OUT"
 expect "both live" "$(live)" "$(printf '%s\n' "$A_ID" "$C_ID" | sort | paste -sd,)"
 CMD=$(sed -n 's/.*執行：memoria //p' <<<"$OUT")
 expect "command for the other live one" "$CMD" "mark $C_ID --superseded-by $A_ID"
 # shellcheck disable=SC2086
 "$CLI" $CMD >/dev/null
 expect "live after it" "$(live)" "$A_ID"
+# A decision its git summary no longer lists: the way back is its own marker, never the whole summary.
+cat >"$TMP_DIR/sum.json" <<'JSON'
+{"id":"gitsum-sum_9","timestamp":"2026-01-02T00:00:00.000Z","project":"demo","summary":"merge",
+ "events":[{"id":"gitdec-sum_9-0","timestamp":"2026-01-02T00:00:00.000Z","type":"DecisionMade","content":{"decision":"排程由伺服器決定"}}]}
+JSON
+"$CLI" sync "$TMP_DIR/sum.json" >/dev/null
+sql "INSERT INTO memory_attributes (ref_id, superseded_by, updated_at) VALUES ('gitdec-sum_9-0','gitsum-sum_9','2026-01-01T00:00:00.000Z')"
+CMD=$("$CLI" mark "$A_ID" --superseded-by gitdec-sum_9-0 | sed -n 's/.*執行：memoria //p')
+expect "command for a dropped decision" "$CMD" "mark gitdec-sum_9-0 --clear-superseded"
 echo "  the printed command works as printed, on old data and in the middle of a chain too"
 
 echo "[attributes] (Z) issue-54 SCN-006 the hint's command works as printed; SCN-010 to SCN-012 the past is visible"
@@ -723,6 +732,12 @@ CMD=$("$CLI" remember "排程改成每天凌晨五點執行" --project odd | sed
 [ -n "$CMD" ] || { echo "  ✗ no hint for the imported decision"; exit 1; }
 eval "\"$CLI\" $CMD" >/dev/null
 [ ! -e "$TMP_DIR/ran" ] || { echo "  ✗ an imported id ran as a command: $CMD"; exit 1; }
+sed "s/evt 1; touch [^\"]*/-it's \$(touch ran)/; s/odd-session/odd-session-2/; s/凌晨三點/凌晨四點/" "$TMP_DIR/odd.json" >"$TMP_DIR/dash.json"
+"$CLI" sync "$TMP_DIR/dash.json" >/dev/null
+while read -r CMD; do (cd "$TMP_DIR" && eval "\"$CLI\" $CMD" >/dev/null); done \
+    < <("$CLI" remember "排程改成每天凌晨六點執行" --project odd | sed -n "s/^    memoria //p" | grep -F -- "-it'")
+[ ! -e "$TMP_DIR/ran" ] || { echo "  ✗ an imported id was expanded by the shell"; exit 1; }
+expect "id with a dash and a quote marked" "$(q "SELECT COUNT(*) c FROM memory_attributes WHERE ref_id LIKE '-it%' AND superseded_by IS NOT NULL")" "1"
 expect "imported id marked" "$(q "SELECT COUNT(*) c FROM memory_attributes WHERE ref_id LIKE 'evt 1;%' AND superseded_by IS NOT NULL")" "1"
 echo "  hint → mark → recall count → history; self-replaced, deleted and looping data all explained; odd ids quoted"
 
