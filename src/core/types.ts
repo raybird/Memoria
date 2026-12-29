@@ -284,6 +284,7 @@ export type RecallHit = {
     source?: RecallHitSource
     retention?: MemoryRetention   // issue-5: present only when marked (durable = decay exempt)
     superseded_by?: string        // issue-5: set when surfaced via --include-superseded
+    supersedes_count?: number     // issue-54: how many memories this one replaced, directly or further back; absent for none
     // issue-32: present only on a state memory — the read-only command that re-checks it, verbatim.
     // Memoria stores and shows it; it never runs it. The agent decides whether to.
     verify?: string
@@ -450,6 +451,24 @@ export type RecallOutcomeInput = {
         id: string            // RecallHit.id the utility is attributed to (session/event id)
         utility_score: number // observed utility [0,1] for this specific hit
     }>
+}
+
+/** One memory in a chain of replacements (issue-54). A deleted one keeps its place: `missing`, no text. */
+export type MemoryHistoryEntry = {
+    id: string
+    type: 'decision' | 'skill' | 'session' | null
+    project: string | null
+    timestamp: string | null
+    text: string | null
+    rationale: string | null
+    superseded_by: string | null
+    note: string | null    // stored with the replacement marker (--supersede-note)
+    missing?: true
+}
+
+export type MemoryHistoryData = {
+    id: string
+    entries: MemoryHistoryEntry[]   // the memory in force first, then what it replaced, newest first
 }
 
 /** A single atomic note written straight from the CLI (docs/issues/issue-4 Phase 1, Q1/Q2).

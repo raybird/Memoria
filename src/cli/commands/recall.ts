@@ -85,6 +85,7 @@ export function registerRecallCommand(program: Command, core: MemoriaCore): void
                 // issue-32: a state memory is a snapshot — say as of when, and how to re-check it.
                 // Printed verbatim and never run here; the reader decides whether to run it.
                 if (hit.verify) console.log(`  ⟳ 截至 ${hit.timestamp.slice(0, 10)}；據以行動前先跑：${hit.verify}`)
+                if (hit.supersedes_count) console.log(`  ↺ 取代過 ${hit.supersedes_count} 則舊記憶；演變見：memoria history ${hit.id}`)
                 if (hit.source) {
                     const ref = hit.source.tag ?? hit.source.branch ?? hit.source.head_sha?.slice(0, 8) ?? hit.source.type
                     console.log(`  ↳ git: ${hit.source.repository}@${ref}`)

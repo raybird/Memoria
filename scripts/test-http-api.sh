@@ -284,6 +284,23 @@ assert_ok "$(curl -sf "$SERVER_URL/v1/brief")"
 [ ! -e "$RAN_HTTP" ] || { echo "  ✗ 伺服器執行了查證命令"; exit 1; }
 echo "  /v1/recall（三種模式）與 /v1/brief 之後檔案不存在；對照組會建出"
 
+echo "[http] issue-54 SCN-010: POST /v1/recall 的 hit 帶 supersedes_count，沒取代過的沒有"
+note54() { MEMORIA_HOME="$TMP_DIR/home" "$ROOT_DIR/cli" remember "$@" --project http54 --json | node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(0,'utf8')).data.sessionId)"; }
+A54=$(note54 "http54 逾時設為十五分鐘")
+B54=$(note54 "http54 逾時改成三十分鐘" --supersedes "$A54")
+C54=$(note54 "http54 逾時改成六十分鐘" --supersedes "$B54")
+D54=$(note54 "http54 逾時的提示文字由前端決定")
+for mode in keyword tree hybrid; do
+    RECALL54=$(curl -sf -X POST "$SERVER_URL/v1/recall" -H 'Content-Type: application/json' -d "{\"query\":\"http54 逾時\",\"project\":\"http54\",\"mode\":\"$mode\"}")
+    node -e "
+const [recall, c, d] = process.argv.slice(1); const hits = JSON.parse(recall).data;
+const seen = hits.map((h) => h.id + ':' + ('supersedes_count' in h ? h.supersedes_count : 'absent')).sort();
+const want = [c + ':2', d + ':absent'].sort();
+if (JSON.stringify(seen) !== JSON.stringify(want)) throw new Error('want ' + want + ', got ' + seen);
+" "$RECALL54" "$C54" "$D54"
+done
+echo "  三種模式都只回現行的兩則，取代過兩則的帶 2，另一則沒有欄位"
+
 echo "[http] issue-38 GET /v1/brief 的 repository 帶 unscanned_tags，markdown 點名未掃描的 tag"
 REPO38="$TMP_DIR/http38"; git init -q "$REPO38"
 git -C "$REPO38" -c user.name=memoria-test -c user.email=test@memoria.local commit -q --allow-empty -m "init http38"

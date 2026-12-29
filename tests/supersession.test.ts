@@ -381,3 +381,94 @@ describe('issue-54 SCN-005: marking an existing memory as replaced', () => {
         }
     })
 })
+
+describe('issue-54 SCN-010: recall says how many memories a hit replaced', () => {
+    it('counts the whole chain, a note once, and only where there is something to count', async () => {
+        const fx = new Fixture()
+        try {
+            await fx.note('a')
+            await fx.note('b', { supersedes: fx.session('a') })
+            await fx.note('c', { supersedes: fx.event('b') })
+            const counts = async (extra: Partial<RecallFilter> = {}) => Object.fromEntries(
+                (await fx.recall(extra)).map((hit) => [fx.name(hit.id), 'supersedes_count' in hit ? hit.supersedes_count : 'absent']))
+            assert.deepEqual(await counts(), { c: 2 })
+            assert.deepEqual(await counts({ include_superseded: true }), { a: 'absent', b: 1, c: 2 })
+        } finally {
+            fx.dispose()
+        }
+    })
+
+    it('a loop in old data is counted once', async () => {
+        const fx = new Fixture()
+        try {
+            await fx.note('a')
+            await fx.note('b')
+            fx.markRaw('a', 'b')
+            fx.markRaw('b', 'a')
+            const hits = await fx.recall({ include_superseded: true })
+            assert.deepEqual(hits.map((hit) => hit.supersedes_count), [1, 1])
+            fx.markRaw('a', 'a')
+            fx.markRaw('b', 'b')
+            assert.ok((await fx.recall({ include_superseded: true })).every((hit) => !('supersedes_count' in hit)))
+        } finally {
+            fx.dispose()
+        }
+    })
+})
+
+describe('issue-54 SCN-011/SCN-012: the history of a memory', () => {
+    let fx: Fixture
+    before(async () => {
+        fx = new Fixture()
+        await fx.note('a', { rationale: '單機就夠' })
+        await fx.note('b', { rationale: '要多台', supersedes: fx.session('a'), supersedeNote: '流量變大' })
+        await fx.note('c', { rationale: '甲乙都太貴', supersedes: fx.session('b') })
+    })
+    after(() => fx.dispose())
+
+    const history = async (ref: string) => {
+        const result = await fx.core.memoryHistory(ref)
+        assert.ok(result.ok && result.data, result.error)
+        return result.data.entries.map((entry) => ({ ...entry, id: fx.name(entry.id), superseded_by: entry.superseded_by && fx.name(entry.superseded_by) }))
+    }
+
+    it('lists the chain newest first from any id in it', async () => {
+        const expected = [
+            { id: 'c', type: 'decision', project: 'demo', text: TEXT.c, rationale: '甲乙都太貴', superseded_by: null, note: null },
+            { id: 'b', type: 'decision', project: 'demo', text: TEXT.b, rationale: '要多台', superseded_by: 'c', note: null },
+            { id: 'a', type: 'decision', project: 'demo', text: TEXT.a, rationale: '單機就夠', superseded_by: 'b', note: '流量變大' }
+        ]
+        for (const ref of [fx.session('a'), fx.event('b'), fx.session('c')]) {
+            const entries = await history(ref)
+            assert.deepEqual(entries.map(({ timestamp, ...rest }) => { assert.match(timestamp ?? '', /^20/); return rest }), expected)
+        }
+    })
+
+    it('keeps the place of a memory that has been deleted', async () => {
+        fx.forget('b')
+        const entries = await history(fx.session('a'))
+        assert.deepEqual(entries.map((entry) => [entry.id, entry.missing ?? false, entry.text]),
+            [['c', false, TEXT.c], ['b', true, null], ['a', false, TEXT.a]])
+        fx.forget('c')
+        assert.deepEqual((await history(fx.session('a'))).map((entry) => [entry.id, entry.missing ?? false]),
+            [['c', true], ['b', true], ['a', false]])
+    })
+
+    it('ends on a self-replaced memory, a loop, and a memory with no history', async () => {
+        await fx.note('b')
+        fx.markRaw('a', 'a')
+        fx.markRaw('b', 'b')
+        assert.deepEqual((await history(fx.session('a'))).map((entry) => [entry.id, entry.superseded_by]), [['a', 'a']])
+        fx.markRaw('a', 'b')
+        fx.markRaw('b', 'a')
+        assert.deepEqual((await history(fx.session('a'))).map((entry) => [entry.id, entry.superseded_by]), [['b', 'a'], ['a', 'b']])
+        const alone = await fx.core.rememberNote({ text: '圖片一律轉成縮圖', project: 'demo' })
+        assert.deepEqual((await history(alone.data!.eventId)).map((entry) => entry.superseded_by), [null])
+    })
+
+    it('refuses an id that does not exist', async () => {
+        const result = await fx.core.memoryHistory('note-gone')
+        assert.equal(result.ok, false)
+        assert.match(result.error ?? '', /memory not found: note-gone/)
+    })
+})

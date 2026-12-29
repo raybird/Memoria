@@ -63,6 +63,8 @@ import {
     readReplacement,
     recordReplacement,
     undoReplacement,
+    countReplaced,
+    queryMemoryHistory,
     normalizeVerifyCommand,
     hasVerifyDurableConflict,
     VERIFY_DURABLE_CONFLICT,
@@ -125,6 +127,7 @@ import type {
     RecallOutcomeInput,
     RememberNoteInput,
     RememberNoteData,
+    MemoryHistoryData,
     BriefData,
     WikiBuildResult,
     WikiLintOptions,
@@ -677,6 +680,18 @@ export class MemoriaCore {
         })
     }
 
+    // ─── memoryHistory() — what a memory replaced (docs/issues/issue-54) ─────
+
+    async memoryHistory(refId: string): Promise<MemoriaResult<MemoryHistoryData>> {
+        return withResult('sqlite', async () => {
+            await this.init()
+            const target = refId.trim()
+            if (!memoryRefExists(this.paths.dbPath, target)) throw new Error(`memory not found: ${target}`)
+            const data = queryMemoryHistory(this.paths.dbPath, target)
+            return { data, evidence: data.entries.map((entry) => entry.id), confidence: 1 }
+        })
+    }
+
     // ─── brief() — derived context view (docs/issues/issue-4 Phase 2) ────────
     //
     // Read-only aggregate over decisions / UFL utility / repository state. The CLI writes it to
@@ -913,6 +928,18 @@ export class MemoriaCore {
                     })
                 }
             } catch { /* provenance is optional metadata */ }
+
+            // issue-54: a hit that replaced other memories says how many, so a reader knows there is a
+            // past to look up. Attached to what is already chosen: it moves no hit and drops none.
+            try {
+                const counts = countReplaced(this.paths.dbPath, hits.map((h) => h.id))
+                if (counts.size > 0) {
+                    hits = hits.map((h) => {
+                        const count = counts.get(h.id)
+                        return count === undefined ? h : { ...h, supersedes_count: count }
+                    })
+                }
+            } catch { /* optional metadata */ }
 
             // Confidence reflects decay-free match quality, not recency — and only the LEXICAL
             // routes can measure it. A hit the semantic index alone found carries no `relevance`

@@ -55,6 +55,7 @@ remember 寫入新筆記 → 輸出列出相近的現行記憶與取代指令 �
 src/core/
 ├── db/memory-attributes.ts   # 可改：撤銷標記、取代關係的查詢
 ├── db/similar-notes.ts       # 新增：相近記憶的比對（唯讀）
+├── db/memory-history.ts      # 新增：取代則數與演變的查詢（唯讀）
 ├── memoria.ts                # 可改：rememberNote 的取代檢查、markMemory、recall 附上則數、history 方法
 ├── types.ts                  # 可改：新欄位的型別
 ├── index.ts、db/index.ts     # 可改：匯出
@@ -63,8 +64,10 @@ src/core/
 └── db/recall.ts              # 不可觸及：召回路由與排序不變
 src/cli/commands/remember.ts、mark.ts、recall.ts   # 可改：輸出與旗標
 src/cli/commands/history.ts、src/cli.ts            # 新增命令與註冊
+src/cli/supersession.ts                            # 新增：remember 與 mark 共用的取代訊息
 src/ui/、src/server.ts、src/core/db/brief.ts       # 不可觸及
-tests/、scripts/test-memory-attributes.sh、scripts/test-cli-memory.sh   # 可改：新增斷言
+tests/、scripts/test-memory-attributes.sh、scripts/test-http-api.sh   # 可改：新增斷言
+scripts/replay-similar-hints.mts                   # 新增：SCN-009 的重跑腳本，不進 npm 套件
 skills/memoria-memory-sync/deployed/DEPLOYED_SKILL.md   # 可改：看到提示時怎麼做
 docs/CLI.md、docs/CLI.zh-TW.md、docs/API.md、docs/API.zh-TW.md、docs/OPERATIONS.md、docs/agents/architecture.md、AGENTS.md、SPEC.md、CHANGELOG.md   # 常青文件
 ```
@@ -172,7 +175,7 @@ Feature: 決策改變時，記憶的取代關係正確、可復原、看得到�
 ```
 
 ## Gherkin 核准紀錄
-- **核准 commit**: `待提交`
+- **核准 commit**: `16235ed`
 - **核准來源**: 2026-12-29 使用者選擇「主要想改善現有決策記憶的演進」，並對三項範圍（擋下自我取代與可撤銷、寫入後提示相近記憶、召回標示與演變查詢）回覆「好可以」，同意先建立本規格。2026-12-29 使用者對 TBD-1～TBD-3 的建議與 12 條驗收條件回覆「照建議」，並同意開分支實作（SCN-001～SCN-012）。
 
 全部 Scenario 於 2026-12-29 核准

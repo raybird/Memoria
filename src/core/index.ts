@@ -84,6 +84,7 @@ export {
     getMemoryAttributes,
     applyMemoryAttributes,
     memoryRefExists,
+    findSimilarMemories,
     closeAllConnections
 } from './db/index.js'
 export { resolveRepositoryIdentity, normalizeRemoteUrl } from './git/identity.js'
@@ -121,7 +122,7 @@ export type {
     ExportType, ExportFormat, ExportDecision, ExportSkill, ExportOptions,
     PruneOptions, MemoriaResult, RecallFilter, RecallHit, RecallHitSource,
     SessionSummary, HealthStatus, StatsData,
-    RecallOutcomeInput, RememberNoteInput, RememberNoteData,
+    RecallOutcomeInput, RememberNoteInput, RememberNoteData, MemoryHistoryData, MemoryHistoryEntry,
     BriefData, BriefDecision, BriefMemory, BriefRepository,
     MemoryRetention, MemorySensitivity, MemoryAttributes,
     CalibrationSummary, CalibrationBucket, RouteUtilitySummary, RouteUtilityRow,

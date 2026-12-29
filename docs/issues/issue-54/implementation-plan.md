@@ -48,12 +48,24 @@
      - 紅燈（CLI）：`test-memory-attributes.sh` 新增的 (W) 段對 v3.1.1 的 `dist` 執行，停在「self --supersedes accepted」。
      - 綠燈：`recordReplacement`、`undoReplacement` 在一個 immediate transaction 內寫標記並處理循環。`tests/supersession.test.ts` pass 18、fail 0；`test-memory-attributes.sh`（含新增的 W、X、Y 段，既有段落未改）、`test-cli-memory.sh`、`test-repo-promotion.sh` 都 exit 0；`pnpm run test:unit` pass 136、fail 0；`pnpm run check` 通過。
      - 與設計的差異：SCN-004 的說明指出的是整條取代鏈目前現行的那一則，不是當初直接取代它的那一則。甲→乙→丙之後要改回甲，得取代丙；若只取代乙，甲、丙會同時現行。輸出的指令在 (Y) 段照原樣執行過。
-3. 📝 **SCN-009：比對程式與真實紀錄重跑** — 實作 `similar-notes.ts`，單元測試用人工推導分數的小資料。重跑腳本呼叫同一個計分函式，對資料庫副本執行，只輸出彙總數字。相依：步驟 2。
+3. ✅ **SCN-009：比對程式與真實紀錄重跑** — 實作 `similar-notes.ts`，單元測試用人工推導分數的小資料。重跑腳本呼叫同一個計分函式，對資料庫副本執行，只輸出彙總數字。相依：步驟 2。
    - 完成判準：兩個比例達標。先以打亂新舊配對的對照組確認腳本會得到明顯較低的比例。未達標時停在這一步，回到規格討論，不接步驟 4。
-4. 📝 **SCN-006～SCN-008：remember 的提示** — 先在 `test-cli-memory.sh` 與單元測試寫斷言取得紅燈，再接到命令。以故障注入驗證 SCN-008。相依：步驟 3。
+   - 完成證據：✅ 2026-12-29。
+     - 重跑：`node --import tsx scripts/replay-similar-hints.mts <副本>`，副本以 `VACUUM INTO` 產生。同專案的取代 73/76（96.1%）出現在提示中（判準 ≥90%）；沒有取代任何記憶的筆記 177/660（26.8%）出現提示（判準 ≤30%）；對照組把每則新筆記改配另一次取代的舊記憶，0/76。取代總數比建立規格時多一次，是同日新增的紀錄。
+     - 單元：`tests/similar-notes.test.ts` 先對空實作取得 fail 4，實作後 pass 7、fail 0；分數以人工推導的小資料斷言。分別拿掉「排除已被取代」「限同專案」「排除自己」三個條件，測試都會失敗。
+4. ✅ **SCN-006～SCN-008：remember 的提示** — 先在 `test-cli-memory.sh` 與單元測試寫斷言取得紅燈，再接到命令。以故障注入驗證 SCN-008。相依：步驟 3。
    - 完成判準：斷言綠燈；照著輸出的指令原樣執行可完成取代；沒有相近記憶時，輸出與變更前逐字相同。
-5. 📝 **SCN-010～SCN-012：召回則數與 history** — 先寫斷言取得紅燈，再實作。SCN-012 的自我取代資料直接寫進測試資料庫。相依：步驟 2。
+   - 完成證據：✅ 2026-12-29。
+     - 紅燈：`tests/remember-hint.test.ts` pass 2、fail 4（沒有提示、沒有 `similar`）。先通過的兩個是「沒有相近記憶」與「比對失敗」，當時還沒有提示，本來就成立。
+     - 綠燈：pass 6、fail 0。SCN-008 讓比對讀到壞掉的資料庫檔；拿掉 `similarHints` 的 try/catch 後該測試失敗，證明有測到。
+     - 照著執行：`test-memory-attributes.sh` (Z) 段取出印出的指令原樣執行，舊記憶退出召回。
+     - 與計畫的差異：CLI 斷言放在 `test-memory-attributes.sh`（取代標記的測試都在這裡）與單元測試，`test-cli-memory.sh` 沒有修改，用來確認既有輸出不變。
+5. ✅ **SCN-010～SCN-012：召回則數與 history** — 先寫斷言取得紅燈，再實作。SCN-012 的自我取代資料直接寫進測試資料庫。相依：步驟 2。
    - 完成判準：斷言綠燈；步驟 1 的基準不變；HTTP 的命中欄位在 `test-http-api.sh` 斷言。
+   - 完成證據：✅ 2026-12-29。
+     - 紅燈：`tests/supersession.test.ts` 新增的 6 個測試全部失敗（沒有 `supersedes_count`、沒有 `memoryHistory`）；`test-http-api.sh` 新增的 issue-54 段對 `01d0ad5` 的 build 執行，得到「want …:2, got …:absent」。
+     - 綠燈：`pnpm run test:unit` pass 155、fail 0，包含步驟 1 的基準；`test-memory-attributes.sh`、`test-cli-memory.sh`、`test-http-api.sh` 都 exit 0；`pnpm run check` 通過。
+     - SCN-012 的自我取代、互相取代、取代者已刪除，單元測試驗查詢結果，(Z) 段驗 CLI 的說明文字。
 6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp、repo 組，另跑 `test-npm-install.sh`；本機依地雷 M-4 清掉環境變數。更新 README「涉及檔案」列出的文件，`docs/CLI.md`、`docs/API.md` 與 `.zh-TW.md` 同步，`AGENTS.md` 的命令清單加上 `history`。部署用的 skill 補一句：看到提示時逐則判斷，只標記確定被取代的。相依：步驟 1～5。
    - 完成判準：上述測試全綠，`release:docs-check` 通過；提交前跑 `detect_changes` 或核對差異範圍。
 
@@ -62,7 +74,7 @@
 | 驗收編號 | 層級 | 做法 |
 |---|---|---|
 | SCN-001～SCN-005 | 單元＋CLI | core 的標記結果用 `node:test`；結束碼與輸出在 `test-memory-attributes.sh` |
-| SCN-006、SCN-007 | 單元＋CLI | 排序、門檻與排除條件用人工推導的小資料；輸出在 `test-cli-memory.sh` |
+| SCN-006、SCN-007 | 單元＋CLI | 排序、門檻與排除條件用人工推導的小資料；輸出在 `tests/remember-hint.test.ts`，指令原樣執行在 `test-memory-attributes.sh` |
 | SCN-008 | 單元 | 故障注入，斷言筆記存在且沒有提示欄位 |
 | SCN-009 | 觀測 | 維護者機器對資料庫副本重跑，記錄命令、日期、彙總數字與對照組；CI 不跑 |
 | SCN-010 | 單元＋HTTP | 鏈狀資料的則數；沒有標記時與步驟 1 的基準相同 |

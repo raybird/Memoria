@@ -43,6 +43,7 @@
 #   (X) SCN-002/SCN-005 mark --superseded-by and --clear-superseded
 #   (Y) SCN-003/SCN-004 going back: the older note returns; without a flag the CLI says what hides it
 #       and prints a command that works as printed
+#   (Z) SCN-006/SCN-010/SCN-011/SCN-012 the hint's command works as printed; recall and history show the past
 #
 # Time is manipulated by rewriting timestamps directly, the same trick test-migrations.sh uses.
 
@@ -644,5 +645,41 @@ OUT=$("$CLI" remember "快取層採用方案乙" --project demo --supersedes "$A
 has "revived by remember" "已恢復為現行: $B_ID" "$OUT"
 expect "live after remember --supersedes" "$(live)" "$B_ID"
 echo "  the printed command and --supersedes both leave exactly one live"
+
+echo "[attributes] (Z) issue-54 SCN-006 the hint's command works as printed; SCN-010 to SCN-012 the past is visible"
+reset_home home-z
+A_ID=$("$CLI" remember "登入逾時設為十五分鐘" --project demo --rationale "沿用舊系統" --json | sid)
+PLAIN=$("$CLI" recall "登入 逾時" --project demo)
+if grep -q "取代過" <<<"$PLAIN"; then echo "  ✗ replaced count on a memory that replaced nothing: $PLAIN"; exit 1; fi
+has "no history" "沒有取代紀錄" "$("$CLI" history "$A_ID")"
+OUT=$("$CLI" remember "登入逾時改成三十分鐘" --project demo --rationale "客服反映常被登出")
+B_ID=$(sed -n 's/^✓ 已記住: //p' <<<"$OUT")
+CMD=$(sed -n 's/^    memoria //p' <<<"$OUT")
+expect "printed command" "$CMD" "mark $A_ID --superseded-by $B_ID"
+# shellcheck disable=SC2086
+"$CLI" $CMD >/dev/null
+OUT=$("$CLI" recall "登入 逾時" --project demo)
+has "recall count" "取代過 1 則舊記憶；演變見：memoria history" "$OUT"
+if grep -q "$A_ID" <<<"$OUT"; then echo "  ✗ replaced memory still in recall"; exit 1; fi
+OUT=$("$CLI" history "$A_ID")
+expect "history order" "$(grep -oE 'note-[0-9a-f]+ \| ' <<<"$OUT" | tr -d ' |' | paste -sd,)" "$B_ID,$A_ID"
+for part in "登入逾時改成三十分鐘" "客服反映常被登出" "沿用舊系統" "被 $B_ID 取代"; do has "history" "$part" "$OUT"; done
+expect "history --json" "$("$CLI" history "$B_ID" --json | field '.data.entries.map(e=>e.id+":"+e.superseded_by).join(",")')" "$B_ID:null,$A_ID:$B_ID"
+if OUT=$("$CLI" history note-gone 2>&1); then echo "  ✗ history of an unknown id accepted"; exit 1; fi
+has "unknown id" "memory not found: note-gone" "$OUT"
+sql "UPDATE memory_attributes SET superseded_by='$A_ID'"
+OUT=$("$CLI" history "$A_ID")
+has "self-replaced" "memoria mark $A_ID --clear-superseded" "$OUT"
+"$CLI" mark "$A_ID" --clear-superseded >/dev/null
+expect "live again" "$("$CLI" recall "登入 逾時" --project demo --json | field '.data.length')" "2"
+"$CLI" mark "$A_ID" --superseded-by "$B_ID" >/dev/null
+sql "UPDATE memory_attributes SET superseded_by='note-gone' WHERE superseded_by='$B_ID'"
+OUT=$("$CLI" history "$A_ID")
+has "replacement deleted" "取代 $A_ID 的記憶已不存在" "$OUT"
+expect "listed once" "$(grep -cE "^[0-9]+\\. $A_ID " <<<"$OUT")" "1"
+sql "UPDATE memory_attributes SET superseded_by='$B_ID' WHERE superseded_by='note-gone'"
+sql "INSERT INTO memory_attributes (ref_id, superseded_by, updated_at) VALUES ('$B_ID','$A_ID','2026-01-01T00:00:00.000Z')"
+has "loop" "這幾則互相取代" "$("$CLI" history "$A_ID")"
+echo "  hint → mark → recall count → history; self-replaced, deleted and looping data all explained"
 
 echo "[attributes] ✓ all checks passed"
