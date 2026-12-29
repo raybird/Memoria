@@ -6,8 +6,9 @@
 // the discipline UFL Phase 3 set with applyUtilityWeighting: new capability, zero-data no-op.
 
 import type { DbConnection } from './connection.js'
-import { withDb } from './connection.js'
+import { runTransaction, withDb } from './connection.js'
 import { computeDecayFactor } from './recall.js'
+import { noteFingerprintOf, notePairOf } from '../utils.js'
 import type { MemoryAttributes, MemoryRetention, MemorySensitivity, RecallHit } from '../types.js'
 
 function nowIso(): string {
@@ -32,27 +33,29 @@ export type MemoryAttributePatch = {
  *  the row is preserved, so marking sensitivity later never clears an earlier retention class. */
 export function upsertMemoryAttributes(dbPath: string, refId: string, patch: MemoryAttributePatch): void {
     if (Object.keys(patch).length === 0) return
-    withDb(dbPath, (db) => {
-        const now = nowIso()
-        db.prepare(`
-          INSERT INTO memory_attributes (ref_id, retention, sensitivity, superseded_by, note, verify_cmd, created_at, updated_at)
-          VALUES (@ref_id, @retention, @sensitivity, @superseded_by, @note, @verify_cmd, @now, @now)
-          ON CONFLICT(ref_id) DO UPDATE SET
-            retention     = COALESCE(excluded.retention, memory_attributes.retention),
-            sensitivity   = COALESCE(excluded.sensitivity, memory_attributes.sensitivity),
-            superseded_by = COALESCE(excluded.superseded_by, memory_attributes.superseded_by),
-            note          = COALESCE(excluded.note, memory_attributes.note),
-            verify_cmd    = COALESCE(excluded.verify_cmd, memory_attributes.verify_cmd),
-            updated_at    = @now
-        `).run({
-            ref_id: refId,
-            retention: patch.retention ?? null,
-            sensitivity: patch.sensitivity ?? null,
-            superseded_by: patch.superseded_by ?? null,
-            note: patch.note ?? null,
-            verify_cmd: patch.verify ?? null,
-            now
-        })
+    withDb(dbPath, (db) => writeAttributes(db, refId, patch))
+}
+
+function writeAttributes(db: DbConnection, refId: string, patch: MemoryAttributePatch): void {
+    const now = nowIso()
+    db.prepare(`
+      INSERT INTO memory_attributes (ref_id, retention, sensitivity, superseded_by, note, verify_cmd, created_at, updated_at)
+      VALUES (@ref_id, @retention, @sensitivity, @superseded_by, @note, @verify_cmd, @now, @now)
+      ON CONFLICT(ref_id) DO UPDATE SET
+        retention     = COALESCE(excluded.retention, memory_attributes.retention),
+        sensitivity   = COALESCE(excluded.sensitivity, memory_attributes.sensitivity),
+        superseded_by = COALESCE(excluded.superseded_by, memory_attributes.superseded_by),
+        note          = COALESCE(excluded.note, memory_attributes.note),
+        verify_cmd    = COALESCE(excluded.verify_cmd, memory_attributes.verify_cmd),
+        updated_at    = @now
+    `).run({
+        ref_id: refId,
+        retention: patch.retention ?? null,
+        sensitivity: patch.sensitivity ?? null,
+        superseded_by: patch.superseded_by ?? null,
+        note: patch.note ?? null,
+        verify_cmd: patch.verify ?? null,
+        now
     })
 }
 
@@ -74,6 +77,86 @@ export function clearSupersededBy(db: DbConnection, refId: string, supersededBy:
     return db.prepare(`
       UPDATE memory_attributes SET superseded_by = NULL, updated_at = ? WHERE ref_id = ? AND superseded_by = ?
     `).run(nowIso(), refId, supersededBy).changes > 0
+}
+
+// ─── issue-54: replacements ──────────────────────────────────────────────────
+
+/** One memory, one key. A CLI note's two refs share its session id, which is also the form
+ *  `superseded_by` stores; every other ref stands for itself. */
+export function memoryKeyOf(refId: string): string {
+    const fingerprint = noteFingerprintOf(refId)
+    return fingerprint === null ? refId : `note-${fingerprint}`
+}
+
+/** The key of the memory that replaced `refId`, or null while it is live. */
+function replacementOf(db: DbConnection, refId: string): string | null {
+    const attributes = loadAttributes(db, [refId, ...notePairOf(refId)])
+    for (const row of attributes.values()) if (row.superseded_by) return memoryKeyOf(row.superseded_by)
+    return null
+}
+
+/** The memory in force instead of `refId`, or null while `refId` is live: the far end of the chain,
+ *  since that is what has to be replaced to go back. Skips memories that no longer exist, unless none
+ *  does; in a loop nothing is in force, so the direct replacement is named. */
+function standingReplacement(db: DbConnection, refId: string): string | null {
+    const direct = replacementOf(db, refId)
+    const seen = new Set([memoryKeyOf(refId)])
+    let standing: string | null = null
+    for (let at = direct; at !== null; at = replacementOf(db, at)) {
+        if (seen.has(at)) return direct
+        seen.add(at)
+        if (refExists(db, at)) standing = at
+    }
+    return standing ?? direct
+}
+
+export function readReplacement(dbPath: string, refId: string): string | null {
+    return withDb(dbPath, { readonly: true }, (db) => standingReplacement(db, refId))
+}
+
+function clearReplacement(db: DbConnection, refId: string): void {
+    const clear = db.prepare('UPDATE memory_attributes SET superseded_by = NULL, updated_at = ? WHERE ref_id = ? AND superseded_by IS NOT NULL')
+    const now = nowIso()
+    for (const ref of [refId, ...notePairOf(refId)]) clear.run(now, ref)
+}
+
+/** Record that `replacement` replaced the memory `targets` names (both refs of a note).
+ *
+ *  The latest statement wins: when `replacement` had itself been replaced, directly or further along,
+ *  by the target — a decision that went a → b → a — its own marker is lifted (`revived`). Without that
+ *  the two hide each other and both leave recall. A replacement hidden by something unrelated stays
+ *  hidden, and `supersededBy` names what hides it so the caller can say so. Loops an older version left
+ *  in the data are walked once. */
+export function recordReplacement(
+    dbPath: string,
+    targets: string[],
+    replacement: string,
+    note?: string
+): { revived: boolean; supersededBy: string | null } {
+    const by = memoryKeyOf(replacement)
+    const targetKeys = new Set(targets.map(memoryKeyOf))
+    return withDb(dbPath, (db) => runTransaction(db, () => {
+        for (const ref of targets) writeAttributes(db, ref, { superseded_by: by, note })
+        const seen = new Set([by])
+        for (let at = replacementOf(db, by); at !== null && !seen.has(at); at = replacementOf(db, at)) {
+            if (targetKeys.has(at)) {
+                clearReplacement(db, by)
+                return { revived: true, supersededBy: null }
+            }
+            seen.add(at)
+        }
+        return { revived: false, supersededBy: standingReplacement(db, by) }
+    }, 'immediate'))
+}
+
+/** Lift whatever replacement marker `refId` carries and return what it named, or null when the memory
+ *  was live and nothing was written. `note` stays: `mark --note` writes the same column. */
+export function undoReplacement(dbPath: string, refId: string): string | null {
+    return withDb(dbPath, (db) => runTransaction(db, () => {
+        const was = replacementOf(db, refId)
+        if (was !== null) clearReplacement(db, refId)
+        return was
+    }, 'immediate'))
 }
 
 export function getMemoryAttributes(dbPath: string, refIds: string[]): Map<string, MemoryAttributes> {
@@ -184,9 +267,12 @@ export function hasVerifyDurableConflict(dbPath: string, refIds: string[], patch
 /** Does this ref actually name a memory (a session or an event)? Used to reject `--supersedes`
  *  pointing at nothing rather than silently recording a dangling marker. */
 export function memoryRefExists(dbPath: string, refId: string): boolean {
-    return withDb(dbPath, { readonly: true }, (db) =>
-        Boolean(db.prepare('SELECT id FROM sessions WHERE id = ? LIMIT 1').get(refId))
-        || Boolean(db.prepare('SELECT id FROM events WHERE id = ? LIMIT 1').get(refId)))
+    return withDb(dbPath, { readonly: true }, (db) => refExists(db, refId))
+}
+
+function refExists(db: DbConnection, refId: string): boolean {
+    return Boolean(db.prepare('SELECT id FROM sessions WHERE id = ? LIMIT 1').get(refId))
+        || Boolean(db.prepare('SELECT id FROM events WHERE id = ? LIMIT 1').get(refId))
 }
 
 /** Ref ids that must survive stale pruning because they are marked durable. */

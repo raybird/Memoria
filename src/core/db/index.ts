@@ -75,6 +75,10 @@ export {
     loadSupersededRefs,
     attributesTableExists,
     memoryRefExists,
+    memoryKeyOf,
+    readReplacement,
+    recordReplacement,
+    undoReplacement,
     normalizeVerifyCommand,
     hasVerifyDurableConflict,
     VERIFY_DURABLE_CONFLICT

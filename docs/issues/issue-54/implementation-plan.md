@@ -38,10 +38,16 @@
 
 ## 實作步驟
 
-1. 📝 **基準（SCN-010 的回歸前提）** — 在 `tests/` 固定沒有標記與有取代標記兩種資料的 recall 輸出（去掉 `recall_id`、延遲與隨時間變動的分數），期望值寫成字面值。相依：無。
+1. ✅ **基準（SCN-010 的回歸前提）** — 在 `tests/` 固定沒有標記與有取代標記兩種資料的 recall 輸出（去掉 `recall_id`、延遲與隨時間變動的分數），期望值寫成字面值。相依：無。
    - 完成判準：在未修改的程式碼上通過，連跑 3 次結果相同。
-2. 📝 **SCN-001～SCN-005：取代檢查、撤銷與直接標記** — 先寫斷言取得紅燈；SCN-001 與 SCN-003 的紅燈即 v3.1.1 已重現的兩種消失。再實作共用檢查、`mark` 的兩個旗標與 SCN-004 的說明。相依：步驟 1。
+   - 完成證據：✅ 2026-12-29。`tests/supersession.test.ts` 的 baseline 區塊：沒有標記的兩則，以及甲→乙→丙的預設檢視與 `include_superseded`，逐欄比對字面值（去掉時間、分數與本 issue 新增的 `supersedes_count`）。在 `16235ed` 的程式碼上連跑 3 次都是 pass 2、fail 0。
+2. ✅ **SCN-001～SCN-005：取代檢查、撤銷與直接標記** — 先寫斷言取得紅燈；SCN-001 與 SCN-003 的紅燈即 v3.1.1 已重現的兩種消失。再實作共用檢查、`mark` 的兩個旗標與 SCN-004 的說明。相依：步驟 1。
    - 完成判準：斷言綠燈，含失敗時資料庫沒有寫入、兩個 ref 一致、其他標記不變；`test-memory-attributes.sh` 既有段落不改而全綠。
+   - 完成證據：✅ 2026-12-29。
+     - 紅燈（core）：`node --import tsx --test tests/supersession.test.ts` 為 pass 4、fail 12。自我取代被接受（actual true）、甲→乙→丙→甲之後召回是空的、`mark` 沒有撤銷。SCN-005 有兩個測試當時就通過，因為 core 的 `markMemory` 會照寫任何 `superseded_by`，缺的是驗證與 CLI 旗標；測試因此加上「存的必須是 session id」的檢查。
+     - 紅燈（CLI）：`test-memory-attributes.sh` 新增的 (W) 段對 v3.1.1 的 `dist` 執行，停在「self --supersedes accepted」。
+     - 綠燈：`recordReplacement`、`undoReplacement` 在一個 immediate transaction 內寫標記並處理循環。`tests/supersession.test.ts` pass 18、fail 0；`test-memory-attributes.sh`（含新增的 W、X、Y 段，既有段落未改）、`test-cli-memory.sh`、`test-repo-promotion.sh` 都 exit 0；`pnpm run test:unit` pass 136、fail 0；`pnpm run check` 通過。
+     - 與設計的差異：SCN-004 的說明指出的是整條取代鏈目前現行的那一則，不是當初直接取代它的那一則。甲→乙→丙之後要改回甲，得取代丙；若只取代乙，甲、丙會同時現行。輸出的指令在 (Y) 段照原樣執行過。
 3. 📝 **SCN-009：比對程式與真實紀錄重跑** — 實作 `similar-notes.ts`，單元測試用人工推導分數的小資料。重跑腳本呼叫同一個計分函式，對資料庫副本執行，只輸出彙總數字。相依：步驟 2。
    - 完成判準：兩個比例達標。先以打亂新舊配對的對照組確認腳本會得到明顯較低的比例。未達標時停在這一步，回到規格討論，不接步驟 4。
 4. 📝 **SCN-006～SCN-008：remember 的提示** — 先在 `test-cli-memory.sh` 與單元測試寫斷言取得紅燈，再接到命令。以故障注入驗證 SCN-008。相依：步驟 3。

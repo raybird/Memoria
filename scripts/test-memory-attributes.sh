@@ -36,6 +36,14 @@
 #   (N) AC-3 marking either half of a note marks both; a ref with no pair gets no orphan row
 #   (O) AC-4 a pinned memory with a note gets one extra line; one without stays a single line
 #
+# issue-54 — replacing, going back and undoing (docs/issues/issue-54). Core behaviour is in
+# tests/supersession.test.ts; these check exit codes, flags and what the CLI prints.
+#
+#   (W) SCN-001 a memory cannot be replaced by itself
+#   (X) SCN-002/SCN-005 mark --superseded-by and --clear-superseded
+#   (Y) SCN-003/SCN-004 going back: the older note returns; without a flag the CLI says what hides it
+#       and prints a command that works as printed
+#
 # Time is manipulated by rewriting timestamps directly, the same trick test-migrations.sh uses.
 
 set -euo pipefail
@@ -587,5 +595,54 @@ done
 "$CLI" remember "demo 的 release 分支已併入 main" --project demo --verify "$VERIFY_T" >/dev/null
 [ ! -e "$RAN_T" ] || { echo "  ✗ Memoria 執行了查證命令"; exit 1; }
 echo "  寫入、recall（三種模式、--json）、brief、doctor、stats、mark、重跑 remember 之後，檔案都不存在；對照組會建出"
+
+sid() { field '.data.sessionId'; }
+live() { "$CLI" recall "快取層 方案" --project demo --json | field '.data.map(h=>h.id).sort().join(",")'; }
+expect() { [ "$2" = "$3" ] || { echo "  ✗ $1: expected [$3], got [$2]"; exit 1; }; }
+has() { grep -qF -- "$2" <<<"$3" || { echo "  ✗ $1: missing [$2] in:"; echo "$3"; exit 1; }; }
+
+echo "[attributes] (W) issue-54 SCN-001 a memory cannot be replaced by itself"
+reset_home home-w
+A_ID=$("$CLI" remember "快取層採用方案甲" --project demo --json | sid)
+for ref in "$A_ID" "noteev-${A_ID#note-}"; do
+    if OUT=$("$CLI" remember "快取層採用方案甲" --project demo --supersedes "$ref" 2>&1); then echo "  ✗ self --supersedes accepted: $OUT"; exit 1; fi
+    has "remember self" "this memory itself" "$OUT"
+    if OUT=$("$CLI" mark "$A_ID" --superseded-by "$ref" 2>&1); then echo "  ✗ self --superseded-by accepted: $OUT"; exit 1; fi
+    has "mark self" "this memory itself" "$OUT"
+done
+expect "marker rows" "$(q 'SELECT COUNT(*) c FROM memory_attributes')" "0"
+expect "live" "$(live)" "$A_ID"
+echo "  refused by remember and mark, nothing written"
+
+echo "[attributes] (X) issue-54 SCN-002/SCN-005 mark --superseded-by, then --clear-superseded"
+B_ID=$("$CLI" remember "快取層採用方案乙" --project demo --json | sid)
+OUT=$("$CLI" mark "$A_ID" --superseded-by "$B_ID" --note "改用乙")
+has "mark output" "已被取代: $B_ID" "$OUT"
+expect "live after mark" "$(live)" "$B_ID"
+expect "reason" "$(q "SELECT note FROM memory_attributes WHERE ref_id='$A_ID'")" "改用乙"
+if "$CLI" mark "$A_ID" --superseded-by note-gone >/dev/null 2>&1; then echo "  ✗ unknown --superseded-by accepted"; exit 1; fi
+if "$CLI" mark "$A_ID" --superseded-by "$B_ID" --clear-superseded >/dev/null 2>&1; then echo "  ✗ both flags accepted"; exit 1; fi
+OUT=$("$CLI" mark "$A_ID" --clear-superseded)
+has "clear output" "原本被 $B_ID 取代" "$OUT"
+expect "live after clear" "$(live)" "$(printf '%s\n' "$A_ID" "$B_ID" | sort | paste -sd,)"
+if OUT=$("$CLI" mark "$A_ID" --clear-superseded 2>&1); then echo "  ✗ clearing a live memory accepted"; exit 1; fi
+has "clear live" "not superseded" "$OUT"
+echo "  replaced, undone; unknown ids and a live memory are refused"
+
+echo "[attributes] (Y) issue-54 SCN-003/SCN-004 going back to an earlier decision"
+"$CLI" mark "$A_ID" --superseded-by "$B_ID" >/dev/null
+OUT=$("$CLI" remember "快取層採用方案甲" --project demo)
+has "hidden note" "$A_ID 目前被 $B_ID 取代" "$OUT"
+expect "still hidden" "$(live)" "$B_ID"
+CMD=$(sed -n 's/.*執行：memoria //p' <<<"$OUT")
+[ -n "$CMD" ] || { echo "  ✗ no command printed: $OUT"; exit 1; }
+# shellcheck disable=SC2086  # the printed command is ids and flags; run it word for word
+OUT=$("$CLI" $CMD)
+has "revived" "已恢復為現行: $A_ID" "$OUT"
+expect "live after the printed command" "$(live)" "$A_ID"
+OUT=$("$CLI" remember "快取層採用方案乙" --project demo --supersedes "$A_ID")
+has "revived by remember" "已恢復為現行: $B_ID" "$OUT"
+expect "live after remember --supersedes" "$(live)" "$B_ID"
+echo "  the printed command and --supersedes both leave exactly one live"
 
 echo "[attributes] ✓ all checks passed"

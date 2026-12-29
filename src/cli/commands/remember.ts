@@ -1,6 +1,7 @@
 import type { Command } from 'commander'
 import { measureVectorCoverage } from '../../core/index.js'
 import type { MemoriaCore } from '../../core/index.js'
+import { standingLines } from '../supersession.js'
 
 const NOTE_TYPES = ['decision', 'skill'] as const
 type NoteType = (typeof NOTE_TYPES)[number]
@@ -89,6 +90,7 @@ export function registerRememberCommand(program: Command, core: MemoriaCore): vo
                 if (options.sensitivity) console.log(`- sensitivity: ${options.sensitivity}`)
                 if (options.verify !== undefined) console.log(`- verify: ${options.verify.trim()}（狀態類，據以行動前先跑；Memoria 不執行）`)
                 if (data?.superseded?.length) console.log(`- 已標記取代: ${data.superseded.join(', ')}`)
+                if (data) for (const line of standingLines(core, data.sessionId, data)) console.log(line)
                 if (vectorMissing !== undefined) {
                     console.log(`- vector coverage: 缺 ${vectorMissing} 筆，語意召回查不到它們；補法見 \`memoria doctor\` 的 vector coverage（現在補或留到收尾都可以）`)
                 }

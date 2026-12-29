@@ -59,6 +59,10 @@ import {
     loadSupersededRefs,
     upsertMemoryAttributes,
     memoryRefExists,
+    memoryKeyOf,
+    readReplacement,
+    recordReplacement,
+    undoReplacement,
     normalizeVerifyCommand,
     hasVerifyDurableConflict,
     VERIFY_DURABLE_CONFLICT,
@@ -484,6 +488,9 @@ export class MemoriaCore {
             const supersedeTargets: string[] = []
             if (input.supersedes) {
                 const target = input.supersedes.trim()
+                // issue-54: re-running a note against its own id marked it replaced by itself, and it
+                // left recall for good.
+                if (memoryKeyOf(target) === sessionId) throw new Error(`--supersedes target is this memory itself: ${target}`)
                 if (!memoryRefExists(this.paths.dbPath, target)) {
                     throw new Error(`--supersedes target not found: ${target}`)
                 }
@@ -508,10 +515,11 @@ export class MemoriaCore {
                 // The write is skipped, but markers still apply — re-running an identical note with
                 // `--durable` / `--sensitivity` / `--supersedes` is how an EXISTING memory gets
                 // marked, so this doubles as the marking entry point (issue-5, no extra command).
-                this.applyNoteAttributes({ ...input, verify }, sessionId, eventId, supersedeTargets)
+                const standing = this.applyNoteAttributes({ ...input, verify }, sessionId, eventId, supersedeTargets)
                 const existing: RememberNoteData = {
                     noteId, sessionId, eventId, type, created: false,
-                    ...(supersedeTargets.length > 0 ? { superseded: supersedeTargets } : {})
+                    ...(supersedeTargets.length > 0 ? { superseded: supersedeTargets } : {}),
+                    ...standing
                 }
                 return { data: existing, evidence: [sessionId, eventId], confidence: 1.0 }
             }
@@ -547,24 +555,27 @@ export class MemoriaCore {
 
             recordNoteProvenance(this.paths.dbPath, [sessionId, eventId], noteId)
 
-            this.applyNoteAttributes({ ...input, verify }, sessionId, eventId, supersedeTargets)
+            const standing = this.applyNoteAttributes({ ...input, verify }, sessionId, eventId, supersedeTargets)
 
             const created: RememberNoteData = {
                 noteId, sessionId, eventId, type, created: true,
-                ...(supersedeTargets.length > 0 ? { superseded: supersedeTargets } : {})
+                ...(supersedeTargets.length > 0 ? { superseded: supersedeTargets } : {}),
+                ...standing
             }
             return { data: created, evidence: [sessionId, eventId], confidence: 1.0 }
         })
     }
 
     /** issue-5 markers for a note. Both of its refs carry them, so a marker holds whichever ref a
-     *  later recall surfaces. Writes nothing when no marker was requested. */
+     *  later recall surfaces. Writes nothing when no marker was requested. Returns where that leaves
+     *  the note itself (issue-54): live again, or hidden behind the memory that replaced it — also for
+     *  a new note, whose text may be one that was replaced and then pruned. */
     private applyNoteAttributes(
         input: RememberNoteInput,
         sessionId: string,
         eventId: string,
         supersedeTargets: string[]
-    ): void {
+    ): Pick<RememberNoteData, 'revived' | 'supersededBy'> {
         if (input.retention || input.sensitivity || input.verify) {
             for (const ref of [sessionId, eventId]) {
                 upsertMemoryAttributes(this.paths.dbPath, ref, {
@@ -574,12 +585,10 @@ export class MemoriaCore {
                 })
             }
         }
-        for (const target of supersedeTargets) {
-            upsertMemoryAttributes(this.paths.dbPath, target, {
-                superseded_by: sessionId,
-                note: input.supersedeNote
-            })
-        }
+        const { revived, supersededBy } = supersedeTargets.length > 0
+            ? recordReplacement(this.paths.dbPath, supersedeTargets, sessionId, input.supersedeNote)
+            : { revived: false, supersededBy: readReplacement(this.paths.dbPath, sessionId) }
+        return { ...(revived ? { revived } : {}), ...(supersededBy ? { supersededBy } : {}) }
     }
 
     /** Which registered repository is `cwd` inside (docs/issues/issue-17)? null when none — the
@@ -602,19 +611,42 @@ export class MemoriaCore {
     // The ref is verified before writing for the same reason `--supersedes` verifies it: a marker
     // on a ref that names nothing is a silent no-op that still reads as success.
 
+    // issue-54: a mark can also record that another existing memory replaced this one — the same thing
+    // `remember --supersedes` records, without retyping a note word for word — and can lift that marker.
+
     async markMemory(
         refId: string,
-        patch: MemoryAttributePatch
-    ): Promise<MemoriaResult<{ refId: string; applied: MemoryAttributePatch }>> {
+        patch: MemoryAttributePatch,
+        options: { clearSuperseded?: boolean } = {}
+    ): Promise<MemoriaResult<{
+        refId: string
+        applied: MemoryAttributePatch
+        clearedFrom?: string   // issue-54: what had replaced this memory
+        revived?: true         // issue-54: the replacement had been replaced by this memory, and is live again
+        supersededBy?: string  // issue-54: the replacement is itself hidden, replaced by this memory
+    }>> {
         return withResult('sqlite', async () => {
             await this.init()
             const target = refId.trim()
             if (!target) throw new Error('ref id is required')
-            if (Object.keys(patch).length === 0) {
-                throw new Error('nothing to mark: pass at least one of --durable / --episodic / --sensitivity')
+            if (Object.keys(patch).length === 0 && !options.clearSuperseded) {
+                throw new Error('nothing to mark: pass at least one of --durable / --episodic / --sensitivity / --superseded-by / --clear-superseded')
+            }
+            if (patch.superseded_by !== undefined && options.clearSuperseded) {
+                throw new Error('--superseded-by and --clear-superseded are mutually exclusive')
             }
             if (!memoryRefExists(this.paths.dbPath, target)) {
                 throw new Error(`memory not found: ${target}`)
+            }
+            const { superseded_by, note, ...markers } = patch
+            const replacement = superseded_by?.trim()
+            if (replacement !== undefined) {
+                if (!memoryRefExists(this.paths.dbPath, replacement)) {
+                    throw new Error(`--superseded-by target not found: ${replacement}`)
+                }
+                if (memoryKeyOf(replacement) === memoryKeyOf(target)) {
+                    throw new Error(`--superseded-by target is this memory itself: ${replacement}`)
+                }
             }
             // A CLI note occupies two refs and `remember --durable` marks both, so marking only the
             // one that was named would leave the halves disagreeing — recall's decay exemption is
@@ -624,8 +656,24 @@ export class MemoriaCore {
             const refs = [target, ...notePairOf(target).filter((pair) => memoryRefExists(this.paths.dbPath, pair))]
             // issue-32: a state memory (one carrying a verify command) cannot be pinned as durable.
             if (hasVerifyDurableConflict(this.paths.dbPath, refs, patch)) throw new Error(VERIFY_DURABLE_CONFLICT)
-            for (const ref of refs) upsertMemoryAttributes(this.paths.dbPath, ref, patch)
-            return { data: { refId: target, applied: patch }, evidence: refs, confidence: 1 }
+
+            let clearedFrom: string | null = null
+            if (options.clearSuperseded) {
+                clearedFrom = undoReplacement(this.paths.dbPath, target)
+                if (clearedFrom === null) throw new Error(`memory is not superseded: ${target}`)
+            }
+            const rest: MemoryAttributePatch = replacement === undefined && note !== undefined ? { ...markers, note } : markers
+            for (const ref of refs) upsertMemoryAttributes(this.paths.dbPath, ref, rest)
+            const standing = replacement === undefined ? null
+                : recordReplacement(this.paths.dbPath, refs, replacement, note)
+            const data = {
+                refId: target,
+                applied: patch,
+                ...(clearedFrom ? { clearedFrom } : {}),
+                ...(standing?.revived ? { revived: true as const } : {}),
+                ...(standing?.supersededBy ? { supersededBy: standing.supersededBy } : {})
+            }
+            return { data, evidence: refs, confidence: 1 }
         })
     }
 
