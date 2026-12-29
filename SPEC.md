@@ -2,7 +2,7 @@
 
 This document is the source of truth for what Memoria currently implements.
 
-Last verified: 2026-11-11 against v1.38.0 source and CLI help (setup onboarding, host skill links, brief, state memories, vector ingest, telemetry and summary write-back). Other sections were last checked against v1.31.1.
+Last verified: 2026-12-29 against the issue-54 source (replacement markers, `history`); 2026-11-11 against v1.38.0 source and CLI help (setup onboarding, host skill links, brief, state memories, vector ingest, telemetry and summary write-back). Other sections were last checked against v1.31.1.
 
 Local UI and complete setup/onboarding notes verified: 2026-10-26 against the issue-30 implementation on main; the UI requires v1.33.0 or later.
 
@@ -11,7 +11,7 @@ Local UI and complete setup/onboarding notes verified: 2026-10-26 against the is
 - TypeScript CLI commands:
   - `init`
   - `sync` (`--dry-run`)
-  - `recall`, `remember`, `mark`, `feedback`, `brief` (local, no server required)
+  - `recall`, `remember`, `mark`, `history`, `feedback`, `brief` (local, no server required)
   - `source add/list`, `wiki build/file-query/lint`
   - `serve`, `preflight`, `setup` (`--scope global|project`, `--agent claude-code|codex|both|none`, `--vector`/`--no-vector`, `--yes`, `--interactive`; see *Setup and agent wiring* below)
   - `service install/start/stop/status/uninstall`, `adapter claude-code/codex/antigravity`
@@ -30,7 +30,8 @@ Local UI and complete setup/onboarding notes verified: 2026-10-26 against the is
   - `recall` and `index build` support scope filtering
 - Atomic CLI notes and long-term markers:
   - `remember` writes one content-addressed note; identical text is idempotent, and can apply markers without rewriting it
-  - `memory_attributes` stores retention, supersession and sensitivity; `mark <ref_id>` updates retention/sensitivity on an existing session or event, including git-promoted decisions
+  - `memory_attributes` stores retention, supersession and sensitivity; `mark <ref_id>` updates retention/sensitivity/replacement on an existing session or event, including git-promoted decisions
+  - replacement (issue-54): `remember --supersedes` and `mark --superseded-by` record it, `mark --clear-superseded` undoes it; a memory cannot replace itself, and replacing what replaced it brings the earlier memory back. A new note lists up to 3 live memories of the same project with similar words and the command to mark each (`data.similar` in JSON); nothing is marked automatically and a failed comparison never fails the write. Recall hits carry `supersedes_count`, and `history <ref_id>` lists the whole chain with reasons
   - durable memories bypass time-decay and stale pruning; superseded memories leave default recall and brief; `export --redact` code-names known entities in private memories
   - state memories (issue-32, migration 17 `memory_attributes.verify_cmd`): `remember --verify "<command>"` stores a read-only re-check command; recall hits carry `verify` and print `⟳ 截至 <UTC date>；據以行動前先跑：<command>`. Memoria only stores and prints the command and never runs it on any path. `--verify` and `--durable` are mutually exclusive (`remember` and `mark` both refuse); an empty or blank command, a line break (including U+2028, U+2029, U+0085) or a control character other than Tab is rejected and nothing is written
   - a skill note whose file name would exceed 200 bytes is shortened with a hash suffix; a new note whose markdown files fail to write is undone, so retrying writes it in full (issue-31)

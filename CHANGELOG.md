@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **`remember` points at memories the new note may have made out of date** (issue-54). After writing a note it lists up to 3 live memories of the same project that use similar words, each with its id, date, opening text and the `mark … --superseded-by …` command to run if the note replaces it; `--json` has the same in `data.similar`. Nothing is marked automatically. It needs no vector index, adds about 0.05 s on a project of 470 memories, and a failed comparison never fails the write. Replayed on a real database, 73 of 76 past replacements would have been listed, and 27% of the notes that replaced nothing would list something.
+- **`memoria mark <old> --superseded-by <new>` and `mark <ref> --clear-superseded`** record and undo a replacement between memories that already exist. Until now a wrong `--supersedes` could not be undone.
+- **`memoria history <ref>`** lists the whole chain a memory belongs to, the one in force first, with each text, reason and `--supersede-note`. Recall hits that replaced others carry `supersedes_count` (CLI, `--json` and `POST /v1/recall`), and the listing points to `history`.
+
+### Fixed
+- **Going back to an earlier decision no longer hides both** (issue-54). After A was replaced by B, writing A again with `--supersedes B` left each marked as replaced by the other, so neither was recalled and the command still reported success. The earlier memory now comes back. Writing it again without the flag says which memory hides it and how to go back.
+- **A memory can no longer be replaced by itself.** `remember "<same text>" --supersedes <its own id>` was accepted and removed the memory from recall and brief; it is now refused before anything is written.
+
+### Compatibility and upgrade
+- No migration. Without replacement markers, recall output is unchanged; `remember` output changes only when something similar is found.
+- Memories an older version already hid this way stay hidden until you decide: `memoria history <ref>` says what happened and prints the `mark … --clear-superseded` command.
+
 ### Changed
 - `commander` is upgraded to 15 (bundled into the CLI). Every command's help text is unchanged; an error for too many arguments now also lists the extra ones (`Expected 1 argument but got 3: a, b, c.`). Commander 15 needs Node 22.12, below Memoria's own 22.16 floor.
 - Build and CI tooling: `esbuild` 0.28.2, `actions/checkout` and `actions/setup-node` v7. `@types/node` now follows the oldest supported runtime (22) instead of 24, so the type check rejects Node APIs that 22.16 lacks; Dependabot skips its major updates, and TypeScript's, which TypeScript 7 needs a deliberate migration for.

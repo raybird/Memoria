@@ -200,6 +200,7 @@ All business logic lives in `src/core/`; CLI, HTTP server and SDK share that cor
 - `addSource(input)` – import markdown/text source and generate `source-summary`
 - `listSources(filter)` – inspect imported raw sources
 - `recall(filter)` – supports `keyword | tree | hybrid | vector` retrieval plus adaptive skip for trivial queries; results are ranked by relevance × time-decay (halfLife=90 days), then down-weighted by accrued per-memory utility (UFL); a CLI note's `note-`/`noteev-` pair takes one slot and the freed slots are refilled (issue-34); success meta carries a `recall_id` for utility write-back. `vector` is opt-in semantic recall (LIBSQL_URL + `skills/memoria-vector`; degrades to lexical, fail-open)
+- `memoryHistory(refId)` – the chain of replacements a memory belongs to, the one in force first (issue-54); CLI `history` only. Recall hits that replaced others carry `supersedes_count`
 - `recordRecallOutcome(recallId, outcome)` – UFL write-back: `{signal, utility_score?, used?, hits?}`; `hits[]` attributes utility per memory; `signal:'explicit'` is the high-fidelity host signal that overrides the reuse proxy
 - `buildWiki()` – refresh compiled wiki special pages (`index/log/overview`)
 - `fileQuery(input)` – file a high-value recall result into `synthesis` or `comparison` page
@@ -396,6 +397,8 @@ Long-term markers (issue-5) ride on the same command:
 ```bash
 ./cli remember "使用者一律用 pnpm" --durable                    # evergreen: no decay, survives prune
 ./cli remember "資料庫改用 SQLite" --supersedes <old_ref_id>    # old memory drops out of recall + brief
+./cli mark <old_ref_id> --superseded-by <new_ref_id>           # both already exist; undo with --clear-superseded (issue-54)
+./cli history <ref_id>                                         # what it replaced and what replaced it, with reasons
 ./cli remember "內部部署細節" --sensitivity private             # export --redact will code-name it
 ./cli recall "..." --include-superseded                        # see replaced versions too
 ./cli export --redact                                          # code-name private memories
@@ -516,7 +519,7 @@ Use `type(scope): 中文摘要`. Git commit 訊息絕對不可包含 `Co-Authore
 
 ## What Not to Change Implicitly
 
-- Preserve CLI command names and subcommands unless explicitly requested. This includes `init`, `sync`, `recall`, `remember`, `mark`, `feedback`, `brief`, `stats`, `doctor`, `verify`, `index`, `source`, `repo`, `wiki`, `govern`, `prune`, `export`, `serve`, `service`, `preflight`, `setup`, `adapter`; `sync` imports sessions while `repo sync` scans git.
+- Preserve CLI command names and subcommands unless explicitly requested. This includes `init`, `sync`, `recall`, `remember`, `mark`, `history`, `feedback`, `brief`, `stats`, `doctor`, `verify`, `index`, `source`, `repo`, `wiki`, `govern`, `prune`, `export`, `serve`, `service`, `preflight`, `setup`, `adapter`; `sync` imports sessions while `repo sync` scans git.
 - Do not change persisted table names/columns without migration plan.
 - `prune --all` includes consolidate (90d), stale (180d) and git-observations (90d). Use the corresponding `--*-days` flags for custom thresholds. Stale pruning spares memories with high accrued utility or durable retention; those exemptions keep the thresholds unchanged.
 - Do not alter sample file formats unless all readers are updated.

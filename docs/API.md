@@ -2,7 +2,7 @@
 
 **English** ｜ [繁體中文](API.zh-TW.md) · [README](../README.md)
 
-Last verified: 2026-12-17 against the issue-53 source (recall meta and superseded memories); 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11; the refused requests against the issue-51 source on 2026-12-11.
+Last verified: 2026-12-29 against the issue-54 source (`supersedes_count` on recall hits); 2026-12-17 against the issue-53 source (recall meta and superseded memories); 2026-11-26 against the issue-39 source (outcome `used`), the issue-38 source (`unscanned_tags` on `/v1/brief` repositories), CLI help and documentation checks; the launch line's bind address against the issue-50 source on 2026-12-11; the refused requests against the issue-51 source on 2026-12-11.
 
 This is the local HTTP interface. See the [Install Guide](INSTALL.md) for startup and background service options.
 
@@ -95,6 +95,11 @@ Superseded memories are left out before the routes pick their `top_k`, so live o
 remains: the helper returns at most 100 index rows per query, and a memory can hold several of them. When
 superseded memories fill those rows, one that only the semantic index finds can still be missing. A larger
 `top_k` leaves less room; from about 34 on there is none to spare.
+
+A hit that replaced other memories carries `supersedes_count`: how many, directly or further back, a
+note's session and event rows counted as one (issue-54). It is absent on a hit that replaced nothing,
+and it changes neither the order nor any other field. The replaced memories themselves are listed by the
+CLI's `memoria history <id>`; there is no HTTP endpoint for that.
 
 Neither field appears when the data root has no database yet (`data: []`, `confidence: 0`) or when
 the query is too trivial to run (`route_mode: "skipped"`).

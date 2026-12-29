@@ -21,6 +21,10 @@ memoria remember "..." --durable         # Evergreen fact: no time-decay, surviv
 memoria mark <ref_id> --durable         # Pin an existing memory, including a git-promoted decision
 memoria brief --global                 # Write one all-projects knowledge/BRIEF.md
 memoria remember "..." --supersedes <ref_id>       # Old memory drops out of recall (data kept)
+# A new note also lists up to 3 live memories of the same project that use similar words (--json: data.similar), each with the mark command to run if the note replaces it; nothing is marked for you
+memoria mark <ref_id> --superseded-by <ref_id>     # Record that one existing memory replaced another
+memoria mark <ref_id> --clear-superseded           # Undo a replacement: the memory returns to recall and brief
+memoria history <ref_id> [--json]      # What a memory replaced and what replaced it, newest first, with the reasons
 memoria remember "..." --sensitivity private       # Mark for export --redact
 memoria remember "release branch merged into main" --verify "git log main --oneline -1"  # State memory: recall/brief show the as-of date and the command; Memoria never runs it
 memoria recall "..." --include-superseded          # Include replaced versions

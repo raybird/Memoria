@@ -2,7 +2,7 @@
 
 [English](API.md) ｜ **繁體中文** · [README](../README.zh-TW.md)
 
-最後驗證：2026-12-17，對照 issue-53 原始碼（recall meta 與被取代的記憶）；2026-11-26 對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查；啟動說明的監聽位址於 2026-12-11 對照 issue-50 原始碼；會拒絕的請求於 2026-12-11 對照 issue-51 原始碼。
+最後驗證：2026-12-29，對照 issue-54 原始碼（recall hit 的 `supersedes_count`）；2026-12-17 對照 issue-53 原始碼（recall meta 與被取代的記憶）；2026-11-26 對照 issue-39 原始碼（outcome 的 `used`）、issue-38 原始碼（`/v1/brief` repository 的 `unscanned_tags`）、CLI help 與文件檢查；啟動說明的監聽位址於 2026-12-11 對照 issue-50 原始碼；會拒絕的請求於 2026-12-11 對照 issue-51 原始碼。
 
 這是本地 HTTP 介面；啟動與背景服務設定見 [安裝指南](INSTALL.md)。
 
@@ -90,6 +90,10 @@ recall 的 meta 另有兩個欄位說明查得少的原因，各自只在適用�
 `vector_hits` 也只依現行記憶計算（issue-53）。仍有一個限制：helper 一次最多回索引裡的 100 筆，一則記憶
 可能佔其中數筆。被取代的記憶佔滿這 100 筆時，只靠語意索引找得到的記憶仍可能沒有回傳。`top_k` 越大，
 餘額越少，約 34 以上就沒有餘額。
+
+取代過其他記憶的 hit 帶 `supersedes_count`：直接與更早取代過幾則，一則筆記的 session 與 event 兩列算一則
+（issue-54）。沒取代過別人的 hit 沒有這個欄位；它不影響排序與其他欄位。被取代的內容用 CLI 的
+`memoria history <id>` 查看，沒有對應的 HTTP 端點。
 
 資料根還沒有資料庫（`data: []`、`confidence: 0`），或查詢太短而略過（`route_mode: "skipped"`）時，
 兩個欄位都不會出現。

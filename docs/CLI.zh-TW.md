@@ -21,6 +21,10 @@ memoria remember "..." --durable         # 恆真事實：不衰減、不被 sta
 memoria mark <ref_id> --durable         # 固定既有記憶，包含 git 促升的決策
 memoria brief --global                 # 所有專案合寫 knowledge/BRIEF.md
 memoria remember "..." --supersedes <ref_id>       # 舊記憶退出召回（資料保留）
+# 寫入新筆記後，另列出最多 3 則同專案、用詞相近的現行記憶（--json 為 data.similar），各附一行確定被取代時可執行的 mark 指令；不會自動標記
+memoria mark <ref_id> --superseded-by <ref_id>     # 記錄一則既有記憶被另一則取代
+memoria mark <ref_id> --clear-superseded           # 撤銷取代：記憶重新出現在召回與 brief
+memoria history <ref_id> [--json]      # 列出一則記憶取代過誰、被誰取代，由新到舊並附理由
 memoria remember "..." --sensitivity private       # 標記供 export --redact 使用
 memoria remember "release 分支已併入 main" --verify "git log main --oneline -1"  # 狀態類記憶：recall／brief 顯示截至日期與查證命令，Memoria 不執行
 memoria recall "..." --include-superseded          # 一併顯示被取代的版本

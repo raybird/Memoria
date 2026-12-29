@@ -210,7 +210,7 @@ Keep shared read instructions in `AGENTS.md`; Claude's `CLAUDE.md` imports `@AGE
 ### Long-term memory markers (issue-5)
 
 Three markers, all optional. Re-running `remember` with identical text applies markers **without**
-rewriting the note. To change retention or sensitivity on any existing memory, including a
+rewriting the note. To change retention, sensitivity or replacement on any existing memory, including a
 git-promoted decision, use `mark` with a ref from `recall --json`:
 
 ```bash
@@ -219,13 +219,16 @@ git-promoted decision, use `mark` with a ref from `recall --json`:
 ./cli remember "內部部署細節" --sensitivity private
 ./cli mark <ref_id> --durable --note "Keep this constraint in every brief"
 ./cli mark <ref_id> --episodic              # restore time-bound retention
+./cli mark <old_ref> --superseded-by <new_ref>   # both already exist (issue-54)
+./cli mark <ref_id> --clear-superseded      # undo a replacement
+./cli history <ref_id>                      # the whole chain, newest first, with reasons
 ./cli remember "release 分支已併入 main" --verify "git log main --oneline -1"   # state memory (issue-32)
 ```
 
 | marker | effect | escape hatch |
 |---|---|---|
 | `--durable` | recall undoes time-decay; `prune --stale-days` spares it; `brief` pins it outside the recency/size limits | `--episodic` marks it explicitly time-bound |
-| `--supersedes <ref>` | the old memory stops appearing in recall and brief, and takes no recall slot (issue-53) | `recall --include-superseded`; `export` never filters |
+| `--supersedes <ref>` | the old memory stops appearing in recall and brief, and takes no recall slot (issue-53) | `mark <ref> --clear-superseded` undoes it; `history <ref>` and `recall --include-superseded` show it; `export` never filters |
 | `--sensitivity private` | `export --redact` code-names known entities inside it | — |
 | `--verify "<command>"` | recall and `brief` show `截至 <date>；據以行動前先跑 <command>` under it; Memoria never runs the command | `--supersedes` with a fresh snapshot replaces it |
 
@@ -236,8 +239,19 @@ Operational notes:
 - **`durable` does not make a memory immortal in ranking.** It only removes time-decay; UFL utility
   weighting still runs afterwards, so a wrongly-marked memory with poor observed utility sinks anyway.
 - **Superseding is explicit, never inferred.** A `--supersedes` target that does not exist is rejected
-  before anything is written. Chains (A←B←C) work without recursion — each row records only its own
-  replacement, so a cycle cannot hang recall.
+  before anything is written, and so is the memory itself. Chains (A←B←C) work without recursion — each
+  row records only its own replacement, so a cycle cannot hang recall.
+- **A new note is checked against live ones, and you decide** (issue-54). `remember` lists up to 3 live
+  memories of the same project that use similar words, each with its `mark … --superseded-by …` command.
+  It compares words, not meaning, so it needs no vector index and also misses a rewrite that shares none.
+  Replayed on one real database it listed the replaced memory for 73 of 76 past replacements, and listed
+  something for 27% of the notes that replaced nothing: read an entry as a question.
+- **Going back to an earlier decision** (issue-54). After A was replaced by B, `remember "<A's text>"
+  --supersedes B` or `mark B --superseded-by A` brings A back and hides B. Repeating A's text without the
+  flag changes nothing, and the output says which memory hides it and the command that goes back.
+- **Memories hidden by an older version.** Up to v3.1.1 a memory could be marked as replaced by itself, or
+  two could replace each other, and all of them left recall. `history <ref>` says so and prints the
+  `mark … --clear-superseded` command that restores one.
 - **`--redact` is an aid, not a guarantee.** It replaces only entities Memoria already knows
   (repository names, project tags) and only inside memories explicitly marked `private`. The export
   summary always reports the `unclassified` count — memories exported verbatim because nobody marked

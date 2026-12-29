@@ -55,6 +55,8 @@ Keep the `recall_id` for feedback. The listing prints it on its last line, `- re
 
 A hit or brief line that reads `截至 <date>；據以行動前先跑 <command>` is a snapshot of a state that may have changed since. Before you state it as current or act on it, read the command; run it only if it is a read-only check, and go by its output rather than the memory text. Memoria never runs it for you.
 
+A hit that reads `↺ 取代過 <n> 則舊記憶` replaced earlier decisions. When the question is why something changed, or you are about to propose an approach that may have been dropped before, read them with `history <hit id>`.
+
 Done when: the relevant decisions and pitfalls among the hits are reflected in your plan or answer, and every snapshot you relied on was either re-checked with its command or, when the command is not read-only, reported as not re-checked. No hits also counts.
 
 ### After using (or ruling out) recall results — feedback
@@ -83,9 +85,11 @@ Worth remembering is what the code and git history cannot tell: the reason behin
 - `--verify "<read-only command>"` when the fact is a current state that someone else or a later release can change: merged, deployed, an installed version, a count, a platform setting. Phrase it as of today and give the command that re-checks it; recall and the brief show both. A state note cannot be `--durable`, so write the lasting constraint and the snapshot as two notes.
 - `--supersedes <old id>` corrects an older memory (the id comes from a recall hit); the old one leaves recall and the brief.
 
+A `- 可能已過時的現行記憶…` list after the write names up to 3 live memories that use similar words. Judge each one: when this note replaces it, run the `mark <old id> --superseded-by <new id>` line printed under it through `"$MEMORIA_BIN"`, with `MEMORIA_HOME` as above; leave a memory that still holds unmarked. About one in four notes that replace nothing get a list too. `mark <id> --clear-superseded` undoes a wrong mark.
+
 A `- vector coverage: 缺 <n> 筆…` line after the write means semantic recall cannot see that many memories, this note likely among them, until the vector index is filled. Run the fix `doctor` prints now if you are about to recall it semantically; otherwise the wrap-up step covers it.
 
-Done when: the text makes sense on its own outside this conversation and includes the why.
+Done when: the text makes sense on its own outside this conversation and includes the why, and every memory the write listed was either marked as replaced or judged still true.
 
 ### After a merge to the main branch or a release — repo sync and the merge summary
 

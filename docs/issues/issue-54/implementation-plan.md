@@ -66,8 +66,13 @@
      - 紅燈：`tests/supersession.test.ts` 新增的 6 個測試全部失敗（沒有 `supersedes_count`、沒有 `memoryHistory`）；`test-http-api.sh` 新增的 issue-54 段對 `01d0ad5` 的 build 執行，得到「want …:2, got …:absent」。
      - 綠燈：`pnpm run test:unit` pass 155、fail 0，包含步驟 1 的基準；`test-memory-attributes.sh`、`test-cli-memory.sh`、`test-http-api.sh` 都 exit 0；`pnpm run check` 通過。
      - SCN-012 的自我取代、互相取代、取代者已刪除，單元測試驗查詢結果，(Z) 段驗 CLI 的說明文字。
-6. 📝 **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp、repo 組，另跑 `test-npm-install.sh`；本機依地雷 M-4 清掉環境變數。更新 README「涉及檔案」列出的文件，`docs/CLI.md`、`docs/API.md` 與 `.zh-TW.md` 同步，`AGENTS.md` 的命令清單加上 `history`。部署用的 skill 補一句：看到提示時逐則判斷，只標記確定被取代的。相依：步驟 1～5。
+6. ✅ **回歸與常青文件** — 跑 CI Parity Checklist 的靜態檢查與 core、adapters、http-mcp、repo 組，另跑 `test-npm-install.sh`；本機依地雷 M-4 清掉環境變數。更新 README「涉及檔案」列出的文件，`docs/CLI.md`、`docs/API.md` 與 `.zh-TW.md` 同步，`AGENTS.md` 的命令清單加上 `history`。部署用的 skill 補一句：看到提示時逐則判斷，只標記確定被取代的。相依：步驟 1～5。
    - 完成判準：上述測試全綠，`release:docs-check` 通過；提交前跑 `detect_changes` 或核對差異範圍。
+   - 完成證據：✅ 2026-12-29，Node 22.20.0，已清掉地雷 M-4 的環境變數。
+     - `ci.yml` 的 core、adapters、wiki、http-mcp、repo 五組共 31 支腳本，加上 `test-npm-install.sh`、`test-installer-platform.sh`、`test-service-manager.sh`，全部 exit 0。`test-memory-browser.sh` 有效能門檻，單獨執行，10004 筆事件的 p95 為 13.9 ms。
+     - `pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`release:docs-check`、`check-deployed-skill-sync.mjs` 都通過；`pnpm run test:unit` pass 155、fail 0。
+     - `detect_changes` 標為 critical，原因是 `recall`、`rememberNote`、`MemoriaCore` 在多條流程上；受影響的流程（CLI、HTTP、UI 的 recall，remember，mark）都在上述腳本的範圍內。
+     - 未執行：Node 22.16.0 的 `min-node-smoke` 與 `test-no-clone-install.sh`（需要先產生發版套件），由 CI 執行。
 
 ## 測試策略
 
@@ -83,8 +88,8 @@
 ## 檢查清單
 
 - [x] 所有 Scenario 已核准（2026-12-29）
-- [ ] 改 symbol 前跑 GitNexus impact；`rememberNote` 為 HIGH，已於 2026-12-29 建立本 issue 時告知使用者
-- [ ] 不加 migration、不新增依賴、不改既有命令名與旗標語意
-- [ ] 沒有取代標記時，recall 輸出不變
-- [ ] 常青文件與 `.zh-TW.md` 同步
-- [ ] 版控文件沒有外部專案名稱與記憶原文
+- [x] 改 symbol 前跑 GitNexus impact；`rememberNote` 為 HIGH，已於 2026-12-29 建立本 issue 時告知使用者
+- [x] 不加 migration、不新增依賴、不改既有命令名與旗標語意
+- [x] 沒有取代標記時，recall 輸出不變
+- [x] 常青文件與 `.zh-TW.md` 同步
+- [x] 版控文件沒有外部專案名稱與記憶原文
