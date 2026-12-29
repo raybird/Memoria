@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-29
+
 ### Added
 - **`remember` points at memories the new note may have made out of date** (issue-54). After writing a note it lists up to 3 live memories of the same project that use similar words, each with its id, date, opening text and the `mark … --superseded-by …` command to run if the note replaces it; `--json` has the same in `data.similar`. Nothing is marked automatically. It needs no vector index, adds about 0.05 s on a project of 470 memories, and a failed comparison never fails the write. Replayed on a real database, 73 of 76 past replacements would have been listed, and 27% of the notes that replaced nothing would list something.
 - **`memoria mark <old> --superseded-by <new>` and `mark <ref> --clear-superseded`** record and undo a replacement between memories that already exist. Until now a wrong `--supersedes` could not be undone.
@@ -15,7 +17,7 @@ All notable changes to this project will be documented in this file.
 
 ### Compatibility and upgrade
 - Recording a replacement now drops the note the replaced memory had, including one from `mark --note`, instead of keeping it when no `--supersede-note` is given; undoing a replacement drops its reason. The two share one field, and keeping it made `history` show the wrong reason and `brief` print "no longer used" under a memory that was live again.
-- No migration. Without replacement markers, recall output is unchanged; `remember` output changes only when something similar is found.
+- No migration, and the semantic helper's dependencies are unchanged, so `setup --vector` need not be rerun. Rerun `memoria setup` to refresh the deployed skill, which now covers these commands. Without replacement markers, recall output is unchanged; `remember` output changes only when something similar is found.
 - Memories an older version already hid this way stay hidden until you decide: `memoria history <ref>` says what happened and prints the `mark … --clear-superseded` command.
 
 ### Changed
