@@ -1,5 +1,6 @@
 import type { Command } from 'commander'
 import type { MemoriaCore, MemoryHistoryEntry } from '../../core/index.js'
+import { restoreCommand } from '../supersession.js'
 
 const indented = (label: string, text: string): string => `   ${label}${text.trim().replace(/\n/g, '\n   ')}`
 
@@ -29,14 +30,23 @@ export function registerHistoryCommand(program: Command, core: MemoriaCore): voi
 
             // Nothing in force: a loop, or a replacement that was deleted. Recall shows none of them.
             const newest = entries[0]
-            const stranded = newest.missing ? entries.filter((entry) => entry.superseded_by === newest.id && !entry.missing)
-                : newest.superseded_by ? [newest] : []
+            const stranded = newest.missing ? firstLeft(entries) : newest.superseded_by ? [newest] : []
             for (const entry of stranded) {
                 const why = newest.missing ? `取代 ${entry.id} 的記憶已不存在`
                     : entry.superseded_by === entry.id ? `${entry.id} 被標成取代自己` : '這幾則互相取代'
-                console.log(`⚠ ${why}，沒有現行的一則，召回看不到。要恢復，執行：memoria mark ${entry.id} --clear-superseded`)
+                console.log(`⚠ ${why}，沒有現行的一則，召回看不到。要恢復，執行：${restoreCommand(entry.id)}`)
             }
         })
+}
+
+/** The memories left at the end of a chain whose newest ones were deleted: everything after them is. */
+function firstLeft(entries: MemoryHistoryEntry[]): MemoryHistoryEntry[] {
+    const gone = new Set([entries[0].id])
+    return entries.slice(1).filter((entry) => {
+        if (!entry.superseded_by || !gone.has(entry.superseded_by)) return false
+        if (entry.missing) gone.add(entry.id)
+        return !entry.missing
+    })
 }
 
 function describe(entry: MemoryHistoryEntry, position: number): string {

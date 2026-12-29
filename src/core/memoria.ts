@@ -184,6 +184,17 @@ const DEFAULT_SYNC_WAIT_MS = 120_000
 const MAX_TIMER_MS = 2 ** 31 - 1
 
 // A positive number of milliseconds from the environment, else the default.
+/** Only the fields that have something to say, so a result reads as it did before issue-54 otherwise. */
+function standingFields(
+    standing: ReturnType<typeof recordReplacement>
+): Pick<RememberNoteData, 'revived' | 'supersededBy' | 'stillLive'> {
+    return {
+        ...(standing.revived ? { revived: true } : {}),
+        ...(standing.supersededBy ? { supersededBy: standing.supersededBy } : {}),
+        ...(standing.stillLive.length > 0 ? { stillLive: standing.stillLive } : {})
+    }
+}
+
 function envMs(name: string, fallback: number): number {
     const fromEnv = Number(process.env[name])
     return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : fallback
@@ -578,7 +589,7 @@ export class MemoriaCore {
         sessionId: string,
         eventId: string,
         supersedeTargets: string[]
-    ): Pick<RememberNoteData, 'revived' | 'supersededBy'> {
+    ): Pick<RememberNoteData, 'revived' | 'supersededBy' | 'stillLive'> {
         if (input.retention || input.sensitivity || input.verify) {
             for (const ref of [sessionId, eventId]) {
                 upsertMemoryAttributes(this.paths.dbPath, ref, {
@@ -588,10 +599,9 @@ export class MemoriaCore {
                 })
             }
         }
-        const { revived, supersededBy } = supersedeTargets.length > 0
+        return standingFields(supersedeTargets.length > 0
             ? recordReplacement(this.paths.dbPath, supersedeTargets, sessionId, input.supersedeNote)
-            : { revived: false, supersededBy: readReplacement(this.paths.dbPath, sessionId) }
-        return { ...(revived ? { revived } : {}), ...(supersededBy ? { supersededBy } : {}) }
+            : { revived: false, supersededBy: readReplacement(this.paths.dbPath, sessionId), stillLive: [] })
     }
 
     /** Which registered repository is `cwd` inside (docs/issues/issue-17)? null when none — the
@@ -627,6 +637,7 @@ export class MemoriaCore {
         clearedFrom?: string   // issue-54: what had replaced this memory
         revived?: true         // issue-54: the replacement had been replaced by this memory, and is live again
         supersededBy?: string  // issue-54: the replacement is itself hidden, replaced by this memory
+        stillLive?: string[]   // issue-54: had replaced the marked memory before, and stay live beside the replacement
     }>> {
         return withResult('sqlite', async () => {
             await this.init()
@@ -673,8 +684,7 @@ export class MemoriaCore {
                 refId: target,
                 applied: patch,
                 ...(clearedFrom ? { clearedFrom } : {}),
-                ...(standing?.revived ? { revived: true as const } : {}),
-                ...(standing?.supersededBy ? { supersededBy: standing.supersededBy } : {})
+                ...(standing ? standingFields(standing) : {})
             }
             return { data, evidence: refs, confidence: 1 }
         })
@@ -684,9 +694,11 @@ export class MemoriaCore {
 
     async memoryHistory(refId: string): Promise<MemoriaResult<MemoryHistoryData>> {
         return withResult('sqlite', async () => {
-            await this.init()
             const target = refId.trim()
-            if (!memoryRefExists(this.paths.dbPath, target)) throw new Error(`memory not found: ${target}`)
+            // Read-only, so an empty data root stays empty.
+            if (!existsSync(this.paths.dbPath) || !memoryRefExists(this.paths.dbPath, target)) {
+                throw new Error(`memory not found: ${target}`)
+            }
             const data = queryMemoryHistory(this.paths.dbPath, target)
             return { data, evidence: data.entries.map((entry) => entry.id), confidence: 1 }
         })

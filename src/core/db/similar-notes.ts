@@ -48,7 +48,8 @@ export function rankSimilar(text: string, candidates: SimilarCandidate[]): Simil
 
 type EventRow = { id: string; timestamp: string; event_type: string; content: string }
 
-const eventText = (row: EventRow): string =>
+/** What is compared: the decision or the skill itself, without its reason. */
+export const eventText = (row: Pick<EventRow, 'event_type' | 'content'>): string =>
     row.event_type === 'SkillLearned' ? parseSkillEvent(row.content).skill_name : parseDecisionEvent(row.content).decision
 
 /** The live decisions and skills of `project`, except the event `ownId`. */

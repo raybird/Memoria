@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { MemoriaCore, resolveMemoriaPaths } from '../src/core/index.js'
@@ -18,7 +18,7 @@ for (const name of ['LIBSQL_URL', 'MEMORIA_EMBED_PROVIDER', 'MEMORIA_VECTOR_RECA
 }
 
 const QUERY = '快取層 方案'
-const TEXT = { a: '快取層採用方案甲', b: '快取層採用方案乙', c: '快取層採用方案丙' } as const
+const TEXT = { a: '快取層採用方案甲', b: '快取層採用方案乙', c: '快取層採用方案丙', d: '快取層採用方案丁' } as const
 type Label = keyof typeof TEXT
 
 class Fixture {
@@ -81,6 +81,14 @@ class Fixture {
                 db.prepare(`INSERT INTO memory_attributes (ref_id, superseded_by, created_at, updated_at) VALUES (?, ?, 'x', 'x')
                     ON CONFLICT(ref_id) DO UPDATE SET superseded_by = excluded.superseded_by`).run(ref, this.session(by))
             }
+        })
+    }
+
+    /** Move a note to a given day, so an order by date is not an order of writing. */
+    date(label: Label, day: string): void {
+        withDb(this.paths.dbPath, (db) => {
+            db.prepare('UPDATE events SET timestamp = ? WHERE id = ?').run(`${day}T00:00:00.000Z`, this.event(label))
+            db.prepare('UPDATE sessions SET timestamp = ? WHERE id = ?').run(`${day}T00:00:00.000Z`, this.session(label))
         })
     }
 
@@ -272,18 +280,70 @@ describe('issue-54 SCN-003: going back to an earlier decision', () => {
         }
     })
 
-    it('a loop already in the data does not hang the write', async () => {
+    it('lifts a self-replacement or a loop an older version left on the replacing memory', async () => {
+        for (const [by, live] of [['a', 'a,b'], ['b', 'a']] as const) {
+            const fx = new Fixture()
+            try {
+                await fx.note('a')
+                await fx.note('b')
+                await fx.note('c')
+                fx.markRaw('a', by)
+                if (by === 'b') fx.markRaw('b', 'a')
+                assert.equal((await fx.note('a', { supersedes: fx.session('c') })).revived, true)
+                assert.equal(await fx.live(), live)
+            } finally {
+                fx.dispose()
+            }
+        }
+    })
+
+    it('names a memory that stays live because it had replaced the target first', async () => {
         const fx = new Fixture()
         try {
             await fx.note('a')
-            await fx.note('b')
-            await fx.note('c')
+            assert.equal((await fx.note('b', { supersedes: fx.session('a') })).stillLive, undefined)
+            await fx.note('c', { supersedes: fx.session('b') })
+            // a takes over b, the middle of a → b → c: c had replaced b too, and nothing replaced c.
+            const middle = await fx.note('a', { supersedes: fx.session('b') })
+            assert.deepEqual(middle.stillLive?.map((id) => fx.name(id)), ['c'])
+            assert.equal(await fx.live(), 'a,c')
+            const marked = await fx.core.markMemory(fx.session('c'), { superseded_by: fx.session('a') })
+            assert.equal(marked.data?.stillLive, undefined)
+            assert.equal(await fx.live(), 'a')
+            // The same through mark: d takes over b, which a had replaced.
+            await fx.note('d')
+            const again = await fx.core.markMemory(fx.event('b'), { superseded_by: fx.session('d') })
+            assert.deepEqual(again.data?.stillLive?.map((id) => fx.name(id)), ['a'])
+        } finally {
+            fx.dispose()
+        }
+    })
+
+    it('does not call an earlier replacement live when it is hidden itself', async () => {
+        const fx = new Fixture()
+        try {
+            for (const label of ['a', 'b', 'c'] as const) await fx.note(label)
+            fx.markRaw('b', 'c')
+            fx.markRaw('c', 'b')
+            assert.equal((await fx.note('a', { supersedes: fx.session('b') })).stillLive, undefined)
+            assert.equal(await fx.live(), 'a')
+        } finally {
+            fx.dispose()
+        }
+    })
+
+    it('a loop further along the chain does not hang the write', async () => {
+        const fx = new Fixture()
+        try {
+            for (const label of ['a', 'b', 'c', 'd'] as const) await fx.note(label)
+            // c is replaced by a, and a and b replaced each other: c is hidden, but not in the loop.
+            fx.markRaw('c', 'a')
             fx.markRaw('a', 'b')
             fx.markRaw('b', 'a')
-            const result = await fx.core.markMemory(fx.session('c'), { superseded_by: fx.session('a') })
+            const result = await fx.core.markMemory(fx.session('d'), { superseded_by: fx.session('c') })
             assert.ok(result.ok && result.data, result.error)
             assert.equal(result.data.revived, undefined)
-            assert.equal(fx.name(result.data.supersededBy ?? ''), 'b')
+            assert.equal(fx.name(result.data.supersededBy ?? ''), 'a')
         } finally {
             fx.dispose()
         }
@@ -464,6 +524,36 @@ describe('issue-54 SCN-011/SCN-012: the history of a memory', () => {
         assert.deepEqual((await history(fx.session('a'))).map((entry) => [entry.id, entry.superseded_by]), [['b', 'a'], ['a', 'b']])
         const alone = await fx.core.rememberNote({ text: '圖片一律轉成縮圖', project: 'demo' })
         assert.deepEqual((await history(alone.data!.eventId)).map((entry) => entry.superseded_by), [null])
+    })
+
+    it('is newest first where two memories were replaced by the same one', async () => {
+        const forked = new Fixture()
+        try {
+            for (const label of ['a', 'b', 'c', 'd'] as const) await forked.note(label)
+            // d replaced b and c, c replaced a; a is newer than b.
+            forked.markRaw('b', 'd')
+            forked.markRaw('c', 'd')
+            forked.markRaw('a', 'c')
+            forked.date('b', '2026-01-01')
+            forked.date('a', '2026-01-10')
+            forked.date('c', '2026-01-15')
+            forked.date('d', '2026-01-20')
+            const result = await forked.core.memoryHistory(forked.session('b'))
+            assert.deepEqual(result.data?.entries.map((entry) => forked.name(entry.id)), ['d', 'c', 'a', 'b'])
+        } finally {
+            forked.dispose()
+        }
+    })
+
+    it('creates nothing in an empty data root', async () => {
+        const empty = new Fixture()
+        try {
+            const result = await empty.core.memoryHistory('note-gone')
+            assert.match(result.error ?? '', /memory not found: note-gone/)
+            assert.deepEqual(readdirSync(empty.home), [])
+        } finally {
+            empty.dispose()
+        }
     })
 
     it('refuses an id that does not exist', async () => {

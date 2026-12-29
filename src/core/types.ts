@@ -498,6 +498,7 @@ export type RememberNoteData = {
     superseded?: string[]  // ref ids marked as replaced by this note
     revived?: true         // issue-54: this note had been replaced by what it now replaces, and is live again
     supersededBy?: string  // issue-54: this note is itself hidden from recall, replaced by this memory
+    stillLive?: string[]   // issue-54: had replaced the same memory before, and stay live beside this note
 }
 
 /** Memory brief (docs/issues/issue-4 Phase 2): the derived view CLAUDE.md pulls in for

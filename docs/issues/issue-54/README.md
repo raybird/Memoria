@@ -72,7 +72,7 @@ src/cli/supersession.ts                            # 新增：remember 與 mark 
 src/ui/、src/server.ts、src/core/db/brief.ts       # 不可觸及
 tests/、scripts/test-memory-attributes.sh、scripts/test-http-api.sh   # 可改：新增斷言
 scripts/replay-similar-hints.mts                   # 新增：SCN-009 的重跑腳本，不進 npm 套件
-skills/memoria-memory-sync/deployed/DEPLOYED_SKILL.md   # 可改：看到提示時怎麼做
+skills/memoria-memory-sync/deployed/DEPLOYED_SKILL.md、DEPLOYED_REFERENCE.md   # 可改：看到提示時怎麼做、命令對照
 docs/CLI.md、docs/CLI.zh-TW.md、docs/API.md、docs/API.zh-TW.md、docs/OPERATIONS.md、docs/agents/architecture.md、AGENTS.md、SPEC.md、CHANGELOG.md   # 常青文件
 ```
 

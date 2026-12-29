@@ -51,7 +51,7 @@
 3. ✅ **SCN-009：比對程式與真實紀錄重跑** — 實作 `similar-notes.ts`，單元測試用人工推導分數的小資料。重跑腳本呼叫同一個計分函式，對資料庫副本執行，只輸出彙總數字。相依：步驟 2。
    - 完成判準：兩個比例達標。先以打亂新舊配對的對照組確認腳本會得到明顯較低的比例。未達標時停在這一步，回到規格討論，不接步驟 4。
    - 完成證據：✅ 2026-12-29。
-     - 重跑：`node --import tsx scripts/replay-similar-hints.mts <副本>`，副本以 `VACUUM INTO` 產生。同專案的取代 73/76（96.1%）出現在提示中（判準 ≥90%）；沒有取代任何記憶的筆記 177/660（26.8%）出現提示（判準 ≤30%）；對照組把每則新筆記改配另一次取代的舊記憶，0/76。取代總數比建立規格時多一次，是同日新增的紀錄。
+     - 重跑：`node --import tsx scripts/replay-similar-hints.mts <副本>`，副本以 `VACUUM INTO` 產生。同專案的取代 73/76（96.1%）出現在提示中（判準 ≥90%）；沒有取代任何記憶的筆記 177/658（26.9%）出現提示（判準 ≤30%）；只列最近 3 則的基準是 48/76（63.2%）；新筆記列到「由別則筆記取代的舊記憶」的比例是 2/22（9.1%，只算當時有資格被列出的）。原本的對照組 0/76 幾乎不可能失敗，依 review-3ca3a53 的 S-2 換成這兩項。取代總數比建立規格時多一次，是同日新增的紀錄。
      - 單元：`tests/similar-notes.test.ts` 先對空實作取得 fail 4，實作後 pass 7、fail 0；分數以人工推導的小資料斷言。分別拿掉「排除已被取代」「限同專案」「排除自己」三個條件，測試都會失敗。
 4. ✅ **SCN-006～SCN-008：remember 的提示** — 先在 `test-cli-memory.sh` 與單元測試寫斷言取得紅燈，再接到命令。以故障注入驗證 SCN-008。相依：步驟 3。
    - 完成判準：斷言綠燈；照著輸出的指令原樣執行可完成取代；沒有相近記憶時，輸出與變更前逐字相同。
@@ -59,7 +59,7 @@
      - 紅燈：`tests/remember-hint.test.ts` pass 2、fail 4（沒有提示、沒有 `similar`）。先通過的兩個是「沒有相近記憶」與「比對失敗」，當時還沒有提示，本來就成立。
      - 綠燈：pass 6、fail 0。SCN-008 讓比對讀到壞掉的資料庫檔；拿掉 `similarHints` 的 try/catch 後該測試失敗，證明有測到。
      - 照著執行：`test-memory-attributes.sh` (Z) 段取出印出的指令原樣執行，舊記憶退出召回。
-     - 與計畫的差異：CLI 斷言放在 `test-memory-attributes.sh`（取代標記的測試都在這裡）與單元測試，`test-cli-memory.sh` 沒有修改，用來確認既有輸出不變。
+     - 與計畫的差異：CLI 斷言放在 `test-memory-attributes.sh`（取代標記的測試都在這裡）與單元測試，`test-cli-memory.sh` 沒有修改，用來確認既有輸出不變。提示範例是一行通用指令，實作改成每則各附一行完整指令，才能原樣執行（SCN-006）。
 5. ✅ **SCN-010～SCN-012：召回則數與 history** — 先寫斷言取得紅燈，再實作。SCN-012 的自我取代資料直接寫進測試資料庫。相依：步驟 2。
    - 完成判準：斷言綠燈；步驟 1 的基準不變；HTTP 的命中欄位在 `test-http-api.sh` 斷言。
    - 完成證據：✅ 2026-12-29。
@@ -73,6 +73,27 @@
      - `pnpm run check`、`pnpm run build`、`node dist/cli.mjs --help`、`bash -n install.sh`、`release:docs-check`、`check-deployed-skill-sync.mjs` 都通過；`pnpm run test:unit` pass 155、fail 0。
      - `detect_changes` 標為 critical，原因是 `recall`、`rememberNote`、`MemoriaCore` 在多條流程上；受影響的流程（CLI、HTTP、UI 的 recall，remember，mark）都在上述腳本的範圍內。
      - 未執行：Node 22.16.0 的 `min-node-smoke` 與 `test-no-clone-install.sh`（需要先產生發版套件），由 CI 執行。
+
+### 第一次審查的修正（review-3ca3a53）
+
+| 發現 | 處理 | 證據 |
+|---|---|---|
+| M-1 | 已修：取代者被標成取代自己或卡在循環裡時，記錄取代會一併恢復它；印出的指令改用 `--clear-superseded` | `tests/supersession.test.ts` 與 (Y) 段，修正前紅燈，印出的指令照原樣執行 |
+| M-2 | 待使用者決定（README TBD-5） | — |
+| S-1 | 已修：取代鏈末端連續多則被刪除時，`history` 找出仍存在的第一批並附復原指令 | (Z) 段 |
+| S-2 | 已修：對照改成「只列最近 3 則」與「別則取代的舊記憶」 | 步驟 3 的數字 |
+| S-3 | 已修：回傳 `stillLive`，輸出指出仍是現行的另一則與指令；architecture.md、OPERATIONS.md 同步 | 單元測試與 (Y) 段，修正前紅燈 |
+| S-4 | 已補：取代者已刪除時的指令 | (Y) 段 |
+| N-1 | 已修：印出的 id 需要時加引號 | (Z) 段以含 `;` 與空白的匯入 id 執行印出的指令 |
+| N-2 | 已修：`history` 依日期由新到舊，但不排在取代它的那一則之前 | 單元測試，修正前紅燈 |
+| N-3 | 部分處理：重跑腳本改用產品的 `eventText`。`memoryKeyOf` 與 `utils.ts` 的內部函式維持各自一份，因為 `utils.ts` 不在本 issue 的修改範圍，而那個函式用在效用排序 | — |
+| N-4 | 已處理：`pnpm install --frozen-lockfile`，之後的檢查都用 lockfile 的版本 | `commander` 15.1.0、`esbuild` 0.28.2 |
+| N-5 | 已修：空的資料根執行 `history` 不建立任何檔案 | 單元測試，修正前紅燈 |
+| N-6 | 已補 README 的檔案清單與步驟 4 的差異 | — |
+
+修正後（2026-12-29，lockfile 版本的依賴）重跑步驟 6 的全部檢查：35 支腳本、型別檢查、建置、文件與技能檔檢查都通過，`pnpm run test:unit` pass 160、fail 0。對新邏輯做 8 個變異，全部有測試失敗（其中一個先補了測試）。
+
+`tests/supersession.test.ts` 原有「資料裡的循環」測試斷言取代者維持隱藏，那正是 M-1 的錯誤結果；改成循環不包含取代者的情況，仍驗證不會無限迴圈。
 
 ## 測試策略
 

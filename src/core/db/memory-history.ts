@@ -36,11 +36,11 @@ function loadReplacements(db: DbConnection): Replacements {
     return all
 }
 
-/** `memory` and everything it replaced, directly or further back, nearest first. */
-function withReplaced(memory: string, replaced: Replacements['replaced'], order?: (a: string, b: string) => number): string[] {
+/** `memory` and everything it replaced, directly or further back. */
+function withReplaced(memory: string, replaced: Replacements['replaced']): Set<string> {
     const found = new Set([memory])
-    for (const at of found) for (const older of [...replaced.get(at) ?? []].sort(order)) found.add(older)
-    return [...found]
+    for (const at of found) for (const older of replaced.get(at) ?? []) found.add(older)
+    return found
 }
 
 /** How many memories each of `refIds` replaced, directly or further back; a note's two refs are one
@@ -50,7 +50,7 @@ export function countReplaced(dbPath: string, refIds: string[]): Map<string, num
         const { replaced } = loadReplacements(db)
         const counts = new Map<string, number>()
         for (const refId of refIds) {
-            const count = withReplaced(memoryKeyOf(refId), replaced).length - 1
+            const count = withReplaced(memoryKeyOf(refId), replaced).size - 1
             if (count > 0) counts.set(refId, count)
         }
         return counts
@@ -96,11 +96,21 @@ export function queryMemoryHistory(dbPath: string, refId: string): MemoryHistory
             memories.set(memory, entry)
             return entry
         }
-        const newestFirst = (a: string, b: string): number =>
-            (read(b).timestamp ?? '').localeCompare(read(a).timestamp ?? '') || a.localeCompare(b)
+        // Newest first, but never ahead of what replaced it: a decision that went back to an earlier one
+        // is older than what it replaced. A deleted memory has no date and holds nothing back.
+        const date = (memory: string): string => read(memory).timestamp ?? '9999'
+        const listed = new Set([newest])
+        const ready = new Set(replaced.get(newest))
+        for (let at: string | undefined = newest; at !== undefined;) {
+            for (const older of replaced.get(at) ?? []) if (!listed.has(older)) ready.add(older)
+            at = [...ready].sort((a, b) => date(b).localeCompare(date(a)) || a.localeCompare(b))[0]
+            if (at === undefined) break
+            ready.delete(at)
+            listed.add(at)
+        }
         return {
             id,
-            entries: withReplaced(newest, replaced, newestFirst).map((memory) => ({
+            entries: [...listed].map((memory) => ({
                 ...read(memory), superseded_by: by.get(memory) ?? null, note: notes.get(memory) ?? null
             }))
         }

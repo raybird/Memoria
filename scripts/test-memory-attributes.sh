@@ -644,7 +644,30 @@ expect "live after the printed command" "$(live)" "$A_ID"
 OUT=$("$CLI" remember "快取層採用方案乙" --project demo --supersedes "$A_ID")
 has "revived by remember" "已恢復為現行: $B_ID" "$OUT"
 expect "live after remember --supersedes" "$(live)" "$B_ID"
-echo "  the printed command and --supersedes both leave exactly one live"
+# Data an older version, or prune, can have left: the printed command has to work there too.
+for left in "$B_ID 被標成取代自己" "note-gone $B_ID 目前被 note-gone 取代"; do
+    by=${left%% *}; said=${left#* }
+    sql "INSERT INTO memory_attributes (ref_id, superseded_by, updated_at) VALUES ('$B_ID','$by','2026-01-01T00:00:00.000Z')
+         ON CONFLICT(ref_id) DO UPDATE SET superseded_by = excluded.superseded_by"
+    OUT=$("$CLI" remember "快取層採用方案乙" --project demo)
+    [ "$by" = "$B_ID" ] && said="$B_ID $said"
+    has "left by=$by" "$said" "$OUT"
+    CMD=$(sed -n 's/.*執行：memoria //p' <<<"$OUT")
+    expect "command, by=$by" "$CMD" "mark $B_ID --clear-superseded"
+    # shellcheck disable=SC2086
+    "$CLI" $CMD >/dev/null
+    expect "live, by=$by" "$(live)" "$B_ID"
+done
+C_ID=$("$CLI" remember "快取層採用方案丙" --project demo --supersedes "$B_ID" --json | sid)
+OUT=$("$CLI" remember "快取層採用方案甲" --project demo --supersedes "$B_ID")
+has "replacing the middle of a chain" "$C_ID 先前也取代了" "$OUT"
+expect "both live" "$(live)" "$(printf '%s\n' "$A_ID" "$C_ID" | sort | paste -sd,)"
+CMD=$(sed -n 's/.*執行：memoria //p' <<<"$OUT")
+expect "command for the other live one" "$CMD" "mark $C_ID --superseded-by $A_ID"
+# shellcheck disable=SC2086
+"$CLI" $CMD >/dev/null
+expect "live after it" "$(live)" "$A_ID"
+echo "  the printed command works as printed, on old data and in the middle of a chain too"
 
 echo "[attributes] (Z) issue-54 SCN-006 the hint's command works as printed; SCN-010 to SCN-012 the past is visible"
 reset_home home-z
@@ -680,6 +703,20 @@ expect "listed once" "$(grep -cE "^[0-9]+\\. $A_ID " <<<"$OUT")" "1"
 sql "UPDATE memory_attributes SET superseded_by='$B_ID' WHERE superseded_by='note-gone'"
 sql "INSERT INTO memory_attributes (ref_id, superseded_by, updated_at) VALUES ('$B_ID','$A_ID','2026-01-01T00:00:00.000Z')"
 has "loop" "這幾則互相取代" "$("$CLI" history "$A_ID")"
-echo "  hint → mark → recall count → history; self-replaced, deleted and looping data all explained"
+sql "UPDATE memory_attributes SET superseded_by='note-gone' WHERE ref_id IN ('$A_ID','noteev-${A_ID#note-}')"
+sql "INSERT INTO memory_attributes (ref_id, superseded_by, updated_at) VALUES ('note-gone','note-gone-too','2026-01-01T00:00:00.000Z')"
+has "two replacements deleted" "memoria mark $A_ID --clear-superseded" "$("$CLI" history "$A_ID")"
+# An imported id can be any string: printed in a command, it must stay one argument.
+cat >"$TMP_DIR/odd.json" <<JSON
+{"id":"odd-session","timestamp":"2026-01-02T00:00:00.000Z","project":"odd","summary":"odd",
+ "events":[{"id":"evt 1; touch $TMP_DIR/ran","timestamp":"2026-01-02T00:00:00.000Z","type":"DecisionMade","content":{"decision":"排程每天凌晨三點執行"}}]}
+JSON
+"$CLI" sync "$TMP_DIR/odd.json" >/dev/null
+CMD=$("$CLI" remember "排程改成每天凌晨五點執行" --project odd | sed -n 's/^    memoria //p')
+[ -n "$CMD" ] || { echo "  ✗ no hint for the imported decision"; exit 1; }
+eval "\"$CLI\" $CMD" >/dev/null
+[ ! -e "$TMP_DIR/ran" ] || { echo "  ✗ an imported id ran as a command: $CMD"; exit 1; }
+expect "imported id marked" "$(q "SELECT COUNT(*) c FROM memory_attributes WHERE ref_id LIKE 'evt 1;%' AND superseded_by IS NOT NULL")" "1"
+echo "  hint → mark → recall count → history; self-replaced, deleted and looping data all explained; odd ids quoted"
 
 echo "[attributes] ✓ all checks passed"

@@ -124,28 +124,36 @@ function clearReplacement(db: DbConnection, refId: string): void {
  *
  *  The latest statement wins: when `replacement` had itself been replaced, directly or further along,
  *  by the target — a decision that went a → b → a — its own marker is lifted (`revived`). Without that
- *  the two hide each other and both leave recall. A replacement hidden by something unrelated stays
- *  hidden, and `supersededBy` names what hides it so the caller can say so. Loops an older version left
- *  in the data are walked once. */
+ *  the two hide each other and both leave recall. The same goes for a replacement an older version left
+ *  replaced by itself or in a loop, which nothing in force hides. One hidden by something unrelated
+ *  stays hidden, and `supersededBy` names what hides it so the caller can say so.
+ *
+ *  A row holds one replacement, so a target replaced before loses the earlier one: `stillLive` names
+ *  the memories in force that way, which this call leaves live beside `replacement`. */
 export function recordReplacement(
     dbPath: string,
     targets: string[],
     replacement: string,
     note?: string
-): { revived: boolean; supersededBy: string | null } {
+): { revived: boolean; supersededBy: string | null; stillLive: string[] } {
     const by = memoryKeyOf(replacement)
     const targetKeys = new Set(targets.map(memoryKeyOf))
     return withDb(dbPath, (db) => runTransaction(db, () => {
+        const earlier = new Set([...targetKeys].map((target) => standingReplacement(db, target)))
         for (const ref of targets) writeAttributes(db, ref, { superseded_by: by, note })
-        const seen = new Set([by])
-        for (let at = replacementOf(db, by); at !== null && !seen.has(at); at = replacementOf(db, at)) {
-            if (targetKeys.has(at)) {
-                clearReplacement(db, by)
-                return { revived: true, supersededBy: null }
-            }
+
+        const seen = new Set<string>()
+        let revived = false
+        for (let at = replacementOf(db, by); at !== null && !seen.has(at) && !revived; at = replacementOf(db, at)) {
+            revived = at === by || targetKeys.has(at)
             seen.add(at)
         }
-        return { revived: false, supersededBy: standingReplacement(db, by) }
+        if (revived) clearReplacement(db, by)
+
+        const supersededBy = standingReplacement(db, by)
+        const stillLive = [...earlier].filter((id): id is string =>
+            id !== null && id !== by && id !== supersededBy && refExists(db, id) && replacementOf(db, id) === null)
+        return { revived, supersededBy, stillLive }
     }, 'immediate'))
 }
 

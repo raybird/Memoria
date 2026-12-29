@@ -248,7 +248,8 @@ Operational notes:
   something for 27% of the notes that replaced nothing: read an entry as a question.
 - **Going back to an earlier decision** (issue-54). After A was replaced by B, `remember "<A's text>"
   --supersedes B` or `mark B --superseded-by A` brings A back and hides B. Repeating A's text without the
-  flag changes nothing, and the output says which memory hides it and the command that goes back.
+  flag changes nothing, and the output says which memory hides it and the command that goes back. In a
+  longer chain (A→B→C), replace the live end C: replacing B leaves both A and C live, and the output says so.
 - **Memories hidden by an older version.** Up to v3.1.1 a memory could be marked as replaced by itself, or
   two could replace each other, and all of them left recall. `history <ref>` says so and prints the
   `mark … --clear-superseded` command that restores one.

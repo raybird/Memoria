@@ -4,13 +4,13 @@
 //
 //   node --import tsx scripts/replay-similar-hints.mts <copy of sessions.db>
 //
-// The shuffled line is the control: the same notes, each checked for a memory some OTHER note replaced.
-// A ranking or a script that listed things regardless of content would score as well there.
+// Two lines say what the first one is worth. "newest 3" lists the latest memories without reading them.
+// "other replaced" asks how often a note lists a memory that a DIFFERENT note went on to replace, counting
+// only those that were candidates, so a ranking that listed things regardless of content scores alike.
 
 import { withDb } from '../src/core/db/connection.js'
 import { memoryKeyOf } from '../src/core/db/memory-attributes.js'
-import { rankSimilar, type SimilarCandidate } from '../src/core/db/similar-notes.js'
-import { parseDecisionEvent, parseSkillEvent } from '../src/core/extract.js'
+import { eventText, rankSimilar, SIMILAR_LIMIT, type SimilarCandidate } from '../src/core/db/similar-notes.js'
 
 type Row = { id: string; timestamp: string; event_type: string; content: string; project: string; by: string | null; marked_at: string | null }
 type Memory = SimilarCandidate & { project: string; by: string | null; markedAt: string | null }
@@ -24,7 +24,7 @@ const memories: Memory[] = withDb(dbPath, { readonly: true }, (db) => db.prepare
   WHERE e.event_type IN ('DecisionMade', 'SkillLearned')
 `).all() as Row[]).map((row) => ({
     id: memoryKeyOf(row.id), timestamp: row.timestamp, project: row.project,
-    text: row.event_type === 'SkillLearned' ? parseSkillEvent(row.content).skill_name : parseDecisionEvent(row.content).decision,
+    text: eventText(row),
     by: row.by ? memoryKeyOf(row.by) : null, markedAt: row.marked_at
 }))
 
@@ -33,19 +33,27 @@ const pairs = memories.flatMap((old) => {
     const next = old.by ? byId.get(old.by) : undefined
     return next && next !== old && next.project === old.project && old.timestamp < next.timestamp ? [{ old, next }] : []
 })
-const replacing = new Set(pairs.map((pair) => pair.next.id))
+const replacing = new Set(memories.map((memory) => memory.by))
 
-const listedFor = (note: Memory): string[] => rankSimilar(note.text, memories.filter((other) =>
+const candidatesOf = (note: Memory): Memory[] => memories.filter((other) =>
     other !== note && other.project === note.project && other.timestamp < note.timestamp
-    && (!other.by || (other.markedAt ?? '') >= note.timestamp))).map((item) => item.id)
+    && (!other.by || (other.markedAt ?? '') >= note.timestamp))
+const ids = (list: SimilarCandidate[]): string[] => list.map((item) => item.id)
+const listedFor = (note: Memory): string[] => ids(rankSimilar(note.text, candidatesOf(note)))
 
 const rate = (hits: number, total: number): string => `${hits}/${total} (${total ? (100 * hits / total).toFixed(1) : 'n/a'}%)`
 const lists = pairs.map((pair) => listedFor(pair.next))
 const caught = pairs.filter((pair, i) => lists[i].includes(pair.old.id)).length
-const shuffled = pairs.filter((_, i) => lists[i].includes(pairs[(i + 1) % pairs.length].old.id)).length
+const newest = pairs.filter(({ old, next }) => ids(candidatesOf(next)
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, SIMILAR_LIMIT)).includes(old.id)).length
+const strangers = pairs.flatMap(({ next }, i) => {
+    const eligible = new Set(ids(candidatesOf(next)))
+    return pairs.filter(({ old, next: by }) => by !== next && eligible.has(old.id)).map(({ old }) => lists[i].includes(old.id))
+})
 const others = memories.filter((memory) => memory.id.startsWith('note-') && !replacing.has(memory.id))
 const noisy = others.filter((note) => listedFor(note).length > 0).length
 
 console.log(`replacements listed: ${rate(caught, pairs.length)}`)
-console.log(`control, shuffled:   ${rate(shuffled, pairs.length)}`)
+console.log(`  by newest 3:       ${rate(newest, pairs.length)}`)
+console.log(`other replaced:      ${rate(strangers.filter(Boolean).length, strangers.length)}`)
 console.log(`other notes hinted:  ${rate(noisy, others.length)}`)
