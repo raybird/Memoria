@@ -33,7 +33,7 @@
 
 ## 現況
 
-**現行 review**: review-15eddab.md
+**現行 review**: review-5587487.md
 
 ## 快速導覽
 
@@ -201,9 +201,10 @@ Feature: 發版只產出一個通用安裝包，不依賴 macOS 機器
 | 2026-12-30 | SCN-001～SCN-010 核准；TBD-1～TBD-4 定案 |
 | 2026-12-30 | 獨立審查 review-15eddab：PASS，另有 1 項 SHOULD FIX（需決策）與 2 項 NICE TO HAVE |
 | 2026-12-30 | TBD-5～TBD-7 定案：修正 N-1、N-2 並覆審，合併前以草稿 PR 跑 CI |
+| 2026-12-30 | 增量覆審 review-5587487：PASS，沒有新發現 |
 
 ---
 **建立日期**: 2026-12-30  
 **分級**: Medium（兩個 workflow、安裝與打包腳本、測試與文件；邏輯直觀，不動程式與 schema）  
 **風險**: Medium — `release.yml` 要到正式發版才會真正執行\
-**狀態**: 審查中
+**狀態**: 審查通過（review-5587487）
