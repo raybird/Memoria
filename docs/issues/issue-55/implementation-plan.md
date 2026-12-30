@@ -58,14 +58,15 @@
 4. ✅ **全套檢查** — 驗收：全部；相依：步驟 1～3
    - 完成判準：`AGENTS.md`「CI Parity Checklist」在本機全部通過
    - 證據（2026-12-30）：build、型別檢查、單元測試 168 項、文件檢查、技能同步、shell 語法與 36 支 `scripts/test-*.sh` 全部通過。npm 套件的 33 個檔案與大小和 `main` 相同（`CHANGELOG.md` 除外）；`src/`、`skills/`、`package.json`、`pnpm-lock.yaml` 沒有變更。
-5. 📝 **合併前在 GitHub 上驗證 macOS** — 驗收：SCN-004；相依：步驟 1～4 與審查通過
+5. ✅ **合併前在 GitHub 上驗證 macOS** — 驗收：SCN-004；相依：步驟 1～4 與審查通過
    - 做法：推送分支並開草稿 PR，只用來跑 CI，不從 PR 合併，結束後關閉
    - 完成判準：CI 的 `release` 與 `release-macos` 都通過，且 `release-macos` 用的是 `release` 上傳的安裝包。分不到機器時重跑該工作，不算失敗也不算通過
-6. 📝 **下一次發版的觀察** — 驗收：SCN-010；相依：合併
+   - 證據（2026-12-30，草稿 PR #24，提交 `616ecd6`）：[CI run 52675191042](https://github.com/raybird/Memoria/actions/runs/52675191042) 第 2 次執行，11 個工作全部成功。`release-macos` 在 `macos-26-arm64`、Node 22.24.0 執行，`test-no-clone-install.sh` 走完安裝、升級清理、下載失敗、`setup --serve`、寫入、召回與本機 UI。它下載的 artifact 與 `release` 工作上傳的 SHA-256 相同（`3fe3d12e…4134`）。第 1 次執行時 `release-macos` 排隊 15 分鐘沒分到機器而被取消，其餘 10 個成功。
+6. ⏳ **下一次發版的觀察** — 驗收：SCN-010；相依：合併
    - 窗口：下一次發版。看 Release 的檔案清單、npm 版本，並用 Release 上的 `install.sh` 安裝一次
    - 完成判準：有實際的執行連結與結果
 
-步驟 5、6 的結果先記在 README「現況」，本檔在合併後的下一次提交一併更新。
+步驟 6 的結果記在 README「現況」與本檔。
 
 ## 測試策略
 
