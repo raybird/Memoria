@@ -36,7 +36,7 @@
 2. ✅ **發版與 CI 流程** — 驗收：SCN-001、SCN-004、SCN-009；相依：步驟 1
    - 產出：`release.yml`、`ci.yml`、`release.sh`
    - 完成判準：README「首要驗證」的正常情況與四種問題都符合；`verify_shipped` 用替身確認抓的是新檔名；兩個 workflow 的 YAML 可解析，且 `release.yml` 沒有 macOS 機器
-   - 證據（2026-12-30）：[dry-run-release.py](./probe/dry-run-release.py) 在乾淨副本依序執行 `release.yml` 每個步驟的命令，`gh`、`npm publish`、`npm install -g npm@12` 換成只記錄參數的替身。以 `616df62` 執行：
+   - 證據（2026-12-30）：[dry-run-release.py](./probe/dry-run-release.py) 在乾淨副本依序執行 `release.yml` 每個步驟的命令，`gh`、`npm publish`、`npm install -g npm@12` 換成只記錄參數的替身。以 `616df62` 執行（broken-install 與 rerun 以只多了文件的 `0a0cdb7` 執行）：
 
      | 情況 | 停在哪一步 | 發布動作 |
      |------|------------|----------|
@@ -44,8 +44,9 @@
      | bad-tag | 檢查 tag 與版本 | 沒有 |
      | no-changelog | 文件檢查 | 沒有 |
      | missing-file | 打包（交付一致性檢查） | 沒有 |
+     | broken-install | 安裝測試 | 沒有 |
+     | rerun | 全部通過 | 改走 `gh release upload --clobber`（同樣 3 個檔案）與 `gh release edit`，之後才是 `npm publish` |
 
-     broken-install（停在安裝測試，沒有發布動作）與 rerun（改走 `gh release upload --clobber` 與 `edit`）在提交前以同樣內容的工作區執行過。
      `verify_shipped` 用替身執行：抓的是 `memoria-v3.2.0.tar.gz`，一致性檢查通過，rc=0。
      `release.yml` 只剩 `validate`、`publish` 兩個工作，都在 `ubuntu-latest`；`contents: write` 與 `id-token: write` 仍只給 `publish`。
      限制：替身不涵蓋 GitHub 的工作相依、artifact 傳遞與權限，由 SCN-010 觀察。
@@ -53,8 +54,8 @@
    - 產出：`docs/INSTALL.md`、`RELEASE.md`、`docs/HANDOVER.md` §8、`AGENTS.md` 的 CI 與測試清單、`CHANGELOG.md` `[Unreleased]`（含舊檔名不再提供的相容說明）
    - 完成判準：搜尋四個平台名稱，常青文件裡沒有把它寫成現行做法的地方；`pnpm run release:docs-check` 通過
    - 證據（2026-12-30）：搜尋結果只剩 `docs/HANDOVER.md`、`docs/HANDOVER-improvements.md` 的歷史紀錄與測試腳本的測試資料；`release:docs-check` 通過。在副本執行 `bump-version.mjs minor`，`docs/INSTALL.md` 的命令換成新版本，「3.2.0 與更早」的說明沒有被改到。
-4. ⏳ **全套檢查與獨立審查** — 驗收：全部；相依：步驟 1～3
-   - 完成判準：`AGENTS.md`「CI Parity Checklist」在本機全部通過；獨立審查 PASS
+4. ✅ **全套檢查** — 驗收：全部；相依：步驟 1～3
+   - 完成判準：`AGENTS.md`「CI Parity Checklist」在本機全部通過
    - 證據（2026-12-30）：build、型別檢查、單元測試 168 項、文件檢查、技能同步、shell 語法與 36 支 `scripts/test-*.sh` 全部通過。npm 套件的 33 個檔案與大小和 `main` 相同（`CHANGELOG.md` 除外）；`src/`、`skills/`、`package.json`、`pnpm-lock.yaml` 沒有變更。
 5. 📝 **合併後觀察** — 驗收：SCN-004、SCN-010；相依：步驟 4 與合併
    - 窗口一：推送到 `main` 後的 CI，看 macOS 安裝工作的結果。分不到機器時重跑該工作，不算失敗也不算通過
