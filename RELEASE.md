@@ -168,6 +168,6 @@ Do not force-push `main` unless explicitly approved.
 ## Manual Fallback (if CI is unavailable)
 
 ```bash
-gh release create vX.Y.Z dist/release/*.tar.gz dist/release/*.tar.gz.sha256 install.sh --notes-file <(awk '...' CHANGELOG.md)
+gh release create vX.Y.Z dist/release/memoria-vX.Y.Z.tar.gz dist/release/memoria-vX.Y.Z.tar.gz.sha256 install.sh --notes-file <(awk '...' CHANGELOG.md)
 npm publish --provenance --access public
 ```

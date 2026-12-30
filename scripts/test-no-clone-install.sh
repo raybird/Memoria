@@ -23,7 +23,7 @@ VERSION="$(node -e "const fs=require('node:fs');process.stdout.write(JSON.parse(
 ARTIFACT_PATH="${1:-$ROOT_DIR/dist/release/memoria-v${VERSION}.tar.gz}"
 TMP_DIR="$(mktemp -d)"
 TMP_DIR="$(cd "$TMP_DIR" && pwd -P)"
-INSTALL_DIR="$TMP_DIR/install"
+INSTALL_DIR="$TMP_DIR/opt/memoria" # neither level exists before the first install
 WORK_DIR="$TMP_DIR/work"
 DATA_DIR="$WORK_DIR/memoria"
 SESSION_FILE="$TMP_DIR/session.json"
@@ -63,16 +63,15 @@ if [ ! -f "${ARTIFACT_PATH}.sha256" ]; then
   fi
 fi
 
-# Up to v3.2.0 the package carried these two; installing over such a copy has to remove them (issue-55).
-mkdir -p "$INSTALL_DIR/node_modules/zod"
-touch "$INSTALL_DIR/node_modules/zod/package.json" "$INSTALL_DIR/pnpm-lock.yaml"
-
-echo "[no-clone] install artifact (with checksum verification)"
+echo "[no-clone] install artifact into a new directory (with checksum verification)"
 INSTALL_OUT="$(bash "$ROOT_DIR/install.sh" --artifact "$ARTIFACT_PATH" --install-dir "$INSTALL_DIR")"
 echo "$INSTALL_OUT"
 echo "$INSTALL_OUT" | grep -q "checksum verified" || { echo "expected checksum verification during install"; exit 1; }
 
-echo "[no-clone] nothing is left of the bundled dependencies (issue-55)"
+echo "[no-clone] installing over v3.2.0 or earlier removes its bundled dependencies (issue-55)"
+mkdir -p "$INSTALL_DIR/node_modules/zod"
+touch "$INSTALL_DIR/node_modules/zod/package.json" "$INSTALL_DIR/pnpm-lock.yaml"
+bash "$ROOT_DIR/install.sh" --artifact "$ARTIFACT_PATH" --install-dir "$INSTALL_DIR" >/dev/null
 for leftover in node_modules pnpm-lock.yaml; do
   [ ! -e "$INSTALL_DIR/$leftover" ] || { echo "Install dir should not contain $leftover"; exit 1; }
 done

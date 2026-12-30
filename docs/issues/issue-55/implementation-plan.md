@@ -31,6 +31,7 @@
      - SCN-007：用 v3.2.0 release 的 `install.sh` 與安裝包裝好並寫入一則記憶，再以新的 `install.sh` 裝到同一個目錄，`node_modules`、`pnpm-lock.yaml` 消失，記憶仍召回得到。
      - SCN-008：對真正的 GitHub 執行 `install.sh --version 3.2.0`，rc=1，印出 curl 的 404 與 `v3.2.0 and earlier: use the install.sh attached to that release`，原本的安裝仍可執行與召回。
      - 變異檢查：11 個刻意的錯誤（網址帶平台、沒有說明、說明印到標準輸出、拒絕其他平台、保留舊的 `node_modules` 或 lockfile、404 沒有說明、下載前先刪檔、下載失敗卻回 0、安裝包或語意召回 helper 帶入 `node_modules`）全部被測試或打包腳本擋下，還原後都是 rc=0。
+     - 審查後補強（TBD-6）：安裝測試先裝到全新的兩層目錄，再放入舊檔安裝第二次。把 `install.sh` 建立安裝目錄的部分拿掉，舊測試 rc=0，新測試 rc=1；保留舊的 `node_modules` 或 lockfile 仍各自被擋下；還原後 rc=0。
      - GitNexus：shell 與 workflow 不在索引內；`detect_changes` 風險 low，沒有受影響的流程。
      - 精煉：打包腳本對根目錄與 helper 的兩個 `node_modules` 檢查合併成一個；installer 不再使用的兩個變數一併移除。
 2. ✅ **發版與 CI 流程** — 驗收：SCN-001、SCN-004、SCN-009；相依：步驟 1
@@ -57,10 +58,14 @@
 4. ✅ **全套檢查** — 驗收：全部；相依：步驟 1～3
    - 完成判準：`AGENTS.md`「CI Parity Checklist」在本機全部通過
    - 證據（2026-12-30）：build、型別檢查、單元測試 168 項、文件檢查、技能同步、shell 語法與 36 支 `scripts/test-*.sh` 全部通過。npm 套件的 33 個檔案與大小和 `main` 相同（`CHANGELOG.md` 除外）；`src/`、`skills/`、`package.json`、`pnpm-lock.yaml` 沒有變更。
-5. 📝 **合併後觀察** — 驗收：SCN-004、SCN-010；相依：步驟 4 與合併
-   - 窗口一：推送到 `main` 後的 CI，看 macOS 安裝工作的結果。分不到機器時重跑該工作，不算失敗也不算通過
-   - 窗口二：下一次發版，看 Release 的檔案清單、npm 版本，並用 Release 上的 `install.sh` 安裝一次
-   - 完成判準：兩個窗口都有實際的執行連結與結果
+5. 📝 **合併前在 GitHub 上驗證 macOS** — 驗收：SCN-004；相依：步驟 1～4 與審查通過
+   - 做法：推送分支並開草稿 PR，只用來跑 CI，不從 PR 合併，結束後關閉
+   - 完成判準：CI 的 `release` 與 `release-macos` 都通過，且 `release-macos` 用的是 `release` 上傳的安裝包。分不到機器時重跑該工作，不算失敗也不算通過
+6. 📝 **下一次發版的觀察** — 驗收：SCN-010；相依：合併
+   - 窗口：下一次發版。看 Release 的檔案清單、npm 版本，並用 Release 上的 `install.sh` 安裝一次
+   - 完成判準：有實際的執行連結與結果
+
+步驟 5、6 的結果先記在 README「現況」，本檔在合併後的下一次提交一併更新。
 
 ## 測試策略
 
