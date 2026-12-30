@@ -1,0 +1,117 @@
+name: macOS install
+
+# Separate from ci.yml because GitHub often has no macOS runner to give: a run that waits 15 minutes
+# is cancelled, which says nothing about the code (issue-56). Re-run it with `gh run rerun <id> --failed`.
+on:
+  push:
+    branches:
+      - main
+    # Files whose behavior differs on macOS or that build and test the installed layout.
+    # Anything else that breaks only on macOS is found by the weekly run.
+    paths: &install_paths
+      - .github/workflows/macos.yml
+      - install.sh
+      - scripts/package-release-artifacts.sh
+      - scripts/service-manager-driver.mts
+      - scripts/test-installer-platform.sh
+      - scripts/test-no-clone-install.sh
+      - scripts/test-npm-install.sh
+      - scripts/test-service-manager.sh
+      - skills/**/*.sh
+      - src/cli/commands/service.ts
+      - src/cli/commands/setup.ts
+      - src/cli/runtime.ts
+      - src/cli/service-manager.ts
+      - src/core/install-settings.ts
+  pull_request:
+    paths: *install_paths
+  schedule:
+    # Mondays 09:23 in Taiwan. Off the hour, when GitHub delays or drops scheduled runs the most.
+    - cron: '23 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package on Linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build dist artifact
+        run: pnpm run build
+
+      - name: Package release artifact
+        run: pnpm run release:package
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-package
+          if-no-files-found: error
+          path: |
+            dist/release/memoria-v*.tar.gz
+            dist/release/memoria-v*.tar.gz.sha256
+
+  install:
+    name: Install on macOS
+    runs-on: macos-latest
+    needs: package
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The package built on Linux, not one built here: that is the file users on macOS download.
+      - name: Download release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-package
+          path: dist/release
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build dist artifact
+        run: pnpm run build
+
+      - name: Test installer platform routing
+        run: bash scripts/test-installer-platform.sh
+
+      - name: Test user service lifecycle
+        run: bash scripts/test-service-manager.sh
+
+      - name: Test packed npm installation
+        run: bash scripts/test-npm-install.sh
+
+      # Runs even when the npm route above failed: the two ways to install are reported separately.
+      - name: Run no-clone install test
+        if: ${{ !cancelled() }}
+        run: bash scripts/test-no-clone-install.sh

@@ -42,9 +42,18 @@ After the tag lands, the `release.yml` workflow:
 4. Extracts the matching `[X.Y.Z]` section from `CHANGELOG.md` as release notes, then uploads the tarball, its checksum, and `install.sh` to the GitHub Release.
 5. Publishes `@raybird.chen/memoria` to npm with provenance.
 
-Every job runs on Linux (issue-55). macOS is covered by CI instead: `release-macos` in `ci.yml`
-installs the package built on Linux, and `npm-install` covers the npm route. Neither blocks a release,
-so check that `main`'s CI is green before running `release:publish`. Until v3.2.0 the workflow built
+Every job runs on Linux (issue-55). macOS has its own workflow, `macos.yml` (issue-56): it installs
+the package built on Linux and the npm package when an install-related file changes, every Monday, or
+by hand. Neither it nor CI blocks a release, so look at both before running `release:publish`:
+
+```bash
+gh run list --branch main --workflow ci.yml -L 1      # has to be a success for the commit you release
+gh run list --branch main --workflow macos.yml -L 1   # the latest macOS result; may be an older commit
+```
+
+A `cancelled` macOS run means GitHub had no runner to give, not that a test failed: re-run it with
+`gh run rerun <run id> --failed`. Start one with `gh workflow run macos.yml` when the last result is
+older than the install changes you are about to release. Until v3.2.0 the release workflow built
 one package per platform and waited for all four; that release took 43 minutes because GitHub had no
 macOS runner to give it.
 

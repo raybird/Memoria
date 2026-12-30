@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - **One release package for every platform** (issue-55). Each GitHub Release now carries `memoria-vX.Y.Z.tar.gz`, its `.sha256` and `install.sh`, instead of a separate package for Linux and macOS on x64 and arm64. The four had held the same program since v2.0.0, when SQLite started coming from Node. The package also leaves out `node_modules`, which nothing used, and shrinks from 1.45 MB to 0.34 MB. The npm package is unchanged.
 - `install.sh` no longer checks the platform, only the Node.js version. When a package cannot be downloaded it says how to install v3.2.0 and earlier, and an existing install is left as it was.
-- Releases are built and tested on Linux only and no longer wait for macOS runners. CI installs the same package on macOS (Apple silicon). Intel Macs and Linux arm64 are no longer tested on real machines.
+- Releases are built and tested on Linux only and no longer wait for macOS runners. A separate workflow installs the same package on macOS (Apple silicon) when install-related files change and once a week (issue-56). Intel Macs and Linux arm64 are no longer tested on real machines.
 
 ### Compatibility and upgrade
 - Scripts that download `memoria-<os>-<arch>-vX.Y.Z.tar.gz` directly need the new name. `install.sh --platform` is still accepted but has no effect and prints a notice.

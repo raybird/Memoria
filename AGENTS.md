@@ -2,7 +2,7 @@
 
 Shared guidance for coding agents operating in this repository. `CLAUDE.md` imports this file with `@AGENTS.md`; maintain common rules here and Claude-specific additions in `CLAUDE.md`.
 
-Last verified: 2026-12-30 for the CI command list against `.github/workflows/ci.yml` (issue-55 `release-macos`); local UI references last checked 2026-10-26 against the issue-30 implementation.
+Last verified: 2026-12-30 for the CI command list against `.github/workflows/ci.yml` and `macos.yml` (issue-56); local UI references last checked 2026-10-26 against the issue-30 implementation.
 
 ## Project Snapshot
 
@@ -142,7 +142,8 @@ Run each script below with `bash scripts/<name>.sh`:
 
 | CI group | Scripts in execution order |
 | --- | --- |
-| core | `test-pure-functions`, `test-smoke`, `test-cli-memory`, `test-memory-attributes`, `test-brief-scope`, `test-migrations`, `test-prune`, `test-utility-ranking`, `test-bootstrap`, `test-setup-onboarding` |
+| core | `test-pure-functions`, `test-smoke`, `test-cli-memory`, `test-migrations` |
+| core-setup | `test-memory-attributes`, `test-brief-scope`, `test-prune`, `test-utility-ranking`, `test-bootstrap`, `test-setup-onboarding` |
 | adapters | `test-adapter-runtime`, `test-claude-code-adapter`, `test-codex-adapter`, `test-antigravity-adapter`, `test-utility-shadow` |
 | wiki | `test-wiki-ingest`, `test-wiki-build`, `test-wiki-query-fileback`, `test-wiki-lint` |
 | http-mcp | `test-memory-browser`, `test-ui-http`, `test-http-api`, `test-mcp-e2e`, `test-vector-recall` |
@@ -150,10 +151,15 @@ Run each script below with `bash scripts/<name>.sh`:
 
 Additional CI jobs:
 
-- npm-install (Ubuntu/macOS): `test-installer-platform`, `test-service-manager`, `test-npm-install` in that order, after install/build.
+- npm-install: `test-installer-platform`, `test-service-manager`, `test-npm-install` in that order, after install/build.
 - min-node-smoke: install/check the built entrypoint, then run `test:unit` and `test-smoke` under Node 22.16.0 (the minimum supported runtime).
 - release: build, `pnpm run release:package`, then `bash scripts/test-no-clone-install.sh`.
-- release-macos: `bash scripts/test-no-clone-install.sh` on macOS against the package the `release` job built on Linux.
+
+`ci.yml` runs on Linux only. `.github/workflows/macos.yml` runs the three `npm-install` scripts and
+`test-no-clone-install` (against a package built on Linux) on one macOS runner: when a file in its
+`paths` list changes, every Monday, or by hand with `gh workflow run macos.yml`. Add a file to that
+list when its behavior differs on macOS. A cancelled run there means GitHub had no macOS runner within
+15 minutes, not that a test failed; re-run it with `gh run rerun <run id> --failed`.
 
 ## Repository Layout
 
