@@ -1,7 +1,8 @@
 name: macOS install
 
-# Separate from ci.yml because GitHub often has no macOS runner to give: a run that waits 15 minutes
-# is cancelled, which says nothing about the code (issue-56). Re-run it with `gh run rerun <id> --failed`.
+# Separate from ci.yml because GitHub often has no macOS runner to give (issue-56). After 15 minutes
+# the run then ends as a failure that says nothing about the code; `gh run view <id>` shows "The job was
+# not acquired by Runner of type hosted". Re-run it with `gh run rerun <id> --failed`.
 on:
   push:
     branches:
@@ -18,10 +19,12 @@ on:
       - scripts/test-npm-install.sh
       - scripts/test-service-manager.sh
       - skills/**/*.sh
+      - src/cli/agent-integration.ts
       - src/cli/commands/service.ts
       - src/cli/commands/setup.ts
       - src/cli/runtime.ts
       - src/cli/service-manager.ts
+      - src/cli/setup-plan.ts
       - src/core/install-settings.ts
   pull_request:
     paths: *install_paths
@@ -78,16 +81,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 10
-
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: pnpm
 
       # The package built on Linux, not one built here: that is the file users on macOS download.
       - name: Download release artifact
@@ -96,22 +93,33 @@ jobs:
           name: release-package
           path: dist/release
 
+      # Before pnpm is set up: people who install the package may not have it.
+      - name: Run no-clone install test
+        run: bash scripts/test-no-clone-install.sh
+
+      # The npm route runs even when the package route above failed: each reports its own result.
+      - name: Setup pnpm
+        if: ${{ !cancelled() }}
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
       - name: Install dependencies
+        if: ${{ !cancelled() }}
         run: pnpm install --frozen-lockfile
 
       - name: Build dist artifact
+        if: ${{ !cancelled() }}
         run: pnpm run build
 
       - name: Test installer platform routing
+        if: ${{ !cancelled() }}
         run: bash scripts/test-installer-platform.sh
 
       - name: Test user service lifecycle
+        if: ${{ !cancelled() }}
         run: bash scripts/test-service-manager.sh
 
       - name: Test packed npm installation
-        run: bash scripts/test-npm-install.sh
-
-      # Runs even when the npm route above failed: the two ways to install are reported separately.
-      - name: Run no-clone install test
         if: ${{ !cancelled() }}
-        run: bash scripts/test-no-clone-install.sh
+        run: bash scripts/test-npm-install.sh

@@ -158,8 +158,9 @@ Additional CI jobs:
 `ci.yml` runs on Linux only. `.github/workflows/macos.yml` runs the three `npm-install` scripts and
 `test-no-clone-install` (against a package built on Linux) on one macOS runner: when a file in its
 `paths` list changes, every Monday, or by hand with `gh workflow run macos.yml`. Add a file to that
-list when its behavior differs on macOS. A cancelled run there means GitHub had no macOS runner within
-15 minutes, not that a test failed; re-run it with `gh run rerun <run id> --failed`.
+list when its behavior differs on macOS. A failed run there may only mean that GitHub had no macOS runner
+within 15 minutes: `gh run view <run id>` then shows `The job was not acquired by Runner of type hosted`.
+Re-run it with `gh run rerun <run id> --failed`.
 
 ## Repository Layout
 

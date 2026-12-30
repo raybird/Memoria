@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""issue-56 AC-1, AC-2, AC-4 (paths), AC-6: the CI split must not lose a test.
+"""issue-56 AC-1, AC-2, AC-4 (paths), AC-5 (one Mac): the CI split must not lose a test.
 
 Usage (repo root, needs PyYAML): compare-ci-tests.py [base-ref]
 Compares which scripts/test-*.sh run on Linux and on macOS at base-ref with the working tree.
+
+It looks for the text `bash scripts/test-*.sh` and nothing else, so it still says OK when a test is
+commented out, followed by `|| true` or skipped by an `if`, and when a step that is not such a script
+(unit tests, type check), the schedule or `needs` changes. Read the diff for those.
 """
 import collections, fnmatch, pathlib, re, subprocess, sys, yaml
 

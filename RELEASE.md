@@ -47,15 +47,16 @@ the package built on Linux and the npm package when an install-related file chan
 by hand. Neither it nor CI blocks a release, so look at both before running `release:publish`:
 
 ```bash
-gh run list --branch main --workflow ci.yml -L 1      # has to be a success for the commit you release
-gh run list --branch main --workflow macos.yml -L 1   # the latest macOS result; may be an older commit
+gh run list --branch main --workflow ci.yml --commit "$(git rev-parse origin/main)"   # the newest commit on main: has to be a success
+gh run list --branch main --workflow macos.yml -L 1                                   # the latest macOS result; may be an older commit
 ```
 
-A `cancelled` macOS run means GitHub had no runner to give, not that a test failed: re-run it with
-`gh run rerun <run id> --failed`. Start one with `gh workflow run macos.yml` when the last result is
-older than the install changes you are about to release. Until v3.2.0 the release workflow built
-one package per platform and waited for all four; that release took 43 minutes because GitHub had no
-macOS runner to give it.
+A macOS `failure` may only mean that GitHub had no runner to give. `gh run view <run id>` then shows
+`The job was not acquired by Runner of type hosted` for `Install on macOS`; re-run it with
+`gh run rerun <run id> --failed`. Without that line, treat it as a real failure. Start one with
+`gh workflow run macos.yml` when the last result is older than the install changes you are about to
+release. Until v3.2.0 the release workflow built one package per platform and waited for all four;
+that release took 43 minutes because GitHub had no macOS runner to give it.
 
 **npm authentication**: **trusted publishing (OIDC)** since v1.29.1 — there is no token. The
 package's trusted publisher on npmjs.com is bound to this repository and `release.yml`, the publish
