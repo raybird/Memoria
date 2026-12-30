@@ -7,23 +7,11 @@ DIST_DIR="$ROOT_DIR/dist"
 RELEASE_DIR="$DIST_DIR/release"
 INSTALL_DIR="$DIST_DIR/install"
 VERSION="$(node -e "const fs=require('node:fs');const pkg=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));process.stdout.write(pkg.version);" "$ROOT_DIR/package.json")"
-DETECTED_PLATFORM="$(node -p "process.platform + '-' + process.arch")"
-PLATFORM="${MEMORIA_RELEASE_PLATFORM:-$DETECTED_PLATFORM}"
 
-case "$PLATFORM" in
-  linux-x64|linux-arm64|darwin-x64|darwin-arm64) ;;
-  *)
-    echo "unsupported release platform: $PLATFORM" >&2
-    exit 1
-    ;;
-esac
-
-if [ "$PLATFORM" != "$DETECTED_PLATFORM" ]; then
-  echo "release platform $PLATFORM does not match native runner $DETECTED_PLATFORM" >&2
-  exit 1
-fi
-
-ARTIFACT_BASENAME="memoria-${PLATFORM}-v${VERSION}"
+# One package for every platform (issue-55). There used to be four, because better-sqlite3 was a
+# native addon; SQLite has come from Node itself since issue-46, so nothing in here depends on the OS
+# or the CPU any more.
+ARTIFACT_BASENAME="memoria-v${VERSION}"
 STAGE_DIR="$RELEASE_DIR/$ARTIFACT_BASENAME"
 ARTIFACT_TAR_PATH="$RELEASE_DIR/${ARTIFACT_BASENAME}.tar"
 ARTIFACT_PATH="$RELEASE_DIR/${ARTIFACT_BASENAME}.tar.gz"
@@ -42,8 +30,6 @@ pnpm --dir "$ROOT_DIR" run build
 
 cp "$ROOT_DIR/dist/cli.mjs" "$STAGE_DIR/lib/cli.mjs"
 cp "$ROOT_DIR/install.sh" "$STAGE_DIR/install.sh"
-cp "$ROOT_DIR/package.json" "$STAGE_DIR/package.json"
-cp "$ROOT_DIR/pnpm-lock.yaml" "$STAGE_DIR/pnpm-lock.yaml"
 cp -R "$ROOT_DIR/skills/memoria-memory-sync" "$STAGE_DIR/skills/memoria-memory-sync"
 
 # The semantic-recall helper (issue-10). Without it `resolveHelperScript()` finds nothing and recall
@@ -73,9 +59,8 @@ chmod +x "$STAGE_DIR/bin/memoria"
 
 printf '%s\n' "$VERSION" > "$STAGE_DIR/VERSION"
 
-pnpm install --prod --frozen-lockfile --dir "$STAGE_DIR"
-
-node -e "const fs=require('node:fs');const pkg=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const runtimePkg={name:pkg.name,version:pkg.version,private:true,type:pkg.type,bin:{memoria:'./bin/memoria'},engines:pkg.engines,dependencies:pkg.dependencies};fs.writeFileSync(process.argv[2],JSON.stringify(runtimePkg,null,2)+'\n');" "$ROOT_DIR/package.json" "$STAGE_DIR/package.json"
+# No dependencies: commander and zod are bundled into cli.mjs.
+node -e "const fs=require('node:fs');const pkg=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));const runtimePkg={name:pkg.name,version:pkg.version,private:true,type:pkg.type,bin:{memoria:'./bin/memoria'},engines:pkg.engines};fs.writeFileSync(process.argv[2],JSON.stringify(runtimePkg,null,2)+'\n');" "$ROOT_DIR/package.json" "$STAGE_DIR/package.json"
 
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
   tar \
@@ -121,16 +106,10 @@ for required_entry in \
   fi
 done
 
-# SQLite comes from Node itself since issue-46: a better-sqlite3 here would be a stale native addon
-# built for whichever Node packaged the release.
-if tar -tf "$ARTIFACT_PATH" | grep -q "^$ARTIFACT_BASENAME/node_modules/better-sqlite3"; then
-  echo "release artifact must not bundle node_modules/better-sqlite3" >&2
-  exit 1
-fi
-
-# The helper's own dependencies stay opt-in — shipping them would add ~850MB to every artifact.
-if tar -tf "$ARTIFACT_PATH" | grep -q "^$ARTIFACT_BASENAME/skills/memoria-vector/node_modules/"; then
-  echo "release artifact must not bundle skills/memoria-vector/node_modules" >&2
+# No node_modules anywhere. At the root it could bring back a native addon that only runs where it was
+# built; beside the vector helper it would add ~850MB of dependencies that stay opt-in.
+if tar -tf "$ARTIFACT_PATH" | grep -E "/node_modules(/|$)" >&2; then
+  echo "release artifact must not bundle node_modules" >&2
   exit 1
 fi
 
@@ -139,7 +118,6 @@ fi
 # a file the other never heard about, and nothing failed until a user installed the poorer one.
 node "$ROOT_DIR/scripts/check-delivery-parity.mjs" "$ARTIFACT_PATH" "$ARTIFACT_BASENAME"
 
-echo "release_platform=$PLATFORM"
 echo "release_stage=$STAGE_DIR"
 echo "release_launcher=$INSTALL_DIR/memoria"
 echo "release_artifact=$ARTIFACT_PATH"

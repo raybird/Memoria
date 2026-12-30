@@ -20,8 +20,7 @@ unset MEMORIA_DB_PATH MEMORIA_SESSIONS_PATH MEMORIA_CONFIG_PATH
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(node -e "const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync(process.argv[1],'utf8')).version);" "$ROOT_DIR/package.json")"
-PLATFORM="$(node -p "process.platform + '-' + process.arch")"
-ARTIFACT_PATH="${1:-$ROOT_DIR/dist/release/memoria-${PLATFORM}-v${VERSION}.tar.gz}"
+ARTIFACT_PATH="${1:-$ROOT_DIR/dist/release/memoria-v${VERSION}.tar.gz}"
 TMP_DIR="$(mktemp -d)"
 TMP_DIR="$(cd "$TMP_DIR" && pwd -P)"
 INSTALL_DIR="$TMP_DIR/install"
@@ -64,10 +63,19 @@ if [ ! -f "${ARTIFACT_PATH}.sha256" ]; then
   fi
 fi
 
+# Up to v3.2.0 the package carried these two; installing over such a copy has to remove them (issue-55).
+mkdir -p "$INSTALL_DIR/node_modules/zod"
+touch "$INSTALL_DIR/node_modules/zod/package.json" "$INSTALL_DIR/pnpm-lock.yaml"
+
 echo "[no-clone] install artifact (with checksum verification)"
 INSTALL_OUT="$(bash "$ROOT_DIR/install.sh" --artifact "$ARTIFACT_PATH" --install-dir "$INSTALL_DIR")"
 echo "$INSTALL_OUT"
 echo "$INSTALL_OUT" | grep -q "checksum verified" || { echo "expected checksum verification during install"; exit 1; }
+
+echo "[no-clone] nothing is left of the bundled dependencies (issue-55)"
+for leftover in node_modules pnpm-lock.yaml; do
+  [ ! -e "$INSTALL_DIR/$leftover" ] || { echo "Install dir should not contain $leftover"; exit 1; }
+done
 
 echo "[no-clone] tampered checksum is rejected"
 BAD_DIR="$TMP_DIR/bad"
@@ -89,6 +97,22 @@ echo "[no-clone] malformed --version rejected"
 
 echo "[no-clone] verify installed launcher"
 (cd "$WORK_DIR" && "$INSTALL_DIR/bin/memoria" --help >/dev/null)
+
+echo "[no-clone] a package that cannot be downloaded leaves the install alone (issue-55)"
+# A fake curl answers like GitHub does for a release without this package, so the test stays offline.
+FAKE_CURL_DIR="$TMP_DIR/fake-curl"
+mkdir -p "$FAKE_CURL_DIR"
+printf '#!/bin/sh\necho "curl: (22) The requested URL returned error: 404" >&2\nexit 22\n' > "$FAKE_CURL_DIR/curl"
+chmod +x "$FAKE_CURL_DIR/curl"
+if DOWNLOAD_OUT="$(PATH="$FAKE_CURL_DIR:$PATH" bash "$ROOT_DIR/install.sh" --version 3.2.0 --install-dir "$INSTALL_DIR" 2>&1)"; then
+  echo "install should have failed when the package cannot be downloaded"
+  exit 1
+fi
+echo "$DOWNLOAD_OUT" | grep -q "v3.2.0 and earlier.*install.sh attached to that release" || {
+  echo "Download failure should say how to install v3.2.0 and earlier, got: $DOWNLOAD_OUT"
+  exit 1
+}
+[ "$("$INSTALL_DIR/bin/memoria" --version)" = "$VERSION" ] || { echo "A failed download should leave the existing install working"; exit 1; }
 
 echo "[no-clone] semantic recall helper is installed (issue-10)"
 # Until v1.26.0 this route shipped without the helper at all, so `recall --mode vector` degraded to

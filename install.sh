@@ -4,16 +4,12 @@
 set -euo pipefail
 
 VERSION="3.2.0"
-SUPPORTED_PLATFORMS="linux-x64 linux-arm64 darwin-x64 darwin-arm64"
 DEFAULT_INSTALL_DIR="${HOME}/.local/share/memoria"
 
 ARTIFACT_SOURCE=""
 INSTALL_DIR="$DEFAULT_INSTALL_DIR"
 REQUESTED_VERSION="$VERSION"
-REQUESTED_PLATFORM=""
 PRINT_RELEASE_URL=0
-PLATFORM=""
-DEFAULT_ARTIFACT_NAME=""
 DEFAULT_RELEASE_URL=""
 
 usage() {
@@ -22,25 +18,24 @@ Memoria 快速安裝腳本 v${VERSION}
 
 Usage:
   ./install.sh [--artifact <path-or-url>] [--install-dir <path>]
-               [--version <tag-or-semver>] [--platform <os-arch>]
+               [--version <tag-or-semver>] [--print-release-url]
 
 Options:
   --artifact <path-or-url>  Local release tarball path or HTTPS URL
   --install-dir <path>      Install runtime into this directory
   --version <tag-or-semver> Release version/tag to download when --artifact is omitted
-  --platform <os-arch>      Override auto-detection (linux/darwin × x64/arm64)
+  --platform <os-arch>      Accepted for older scripts; has no effect, one package runs everywhere
   --print-release-url       Print the resolved release artifact URL and exit
   -h, --help                Show this help message
 
 Examples:
-  ./install.sh --artifact ./memoria-linux-x64-v${VERSION}.tar.gz
+  ./install.sh --artifact ./memoria-v${VERSION}.tar.gz
   ./install.sh --version ${VERSION} --install-dir "${HOME}/memoria"
-  ./install.sh --version ${VERSION} --platform darwin-arm64 --print-release-url
+  ./install.sh --version ${VERSION} --print-release-url
 
 Installed layout:
   <install-dir>/bin/memoria
   <install-dir>/lib/cli.mjs
-  <install-dir>/node_modules/
 
 Next step after install:
   <install-dir>/bin/memoria setup --serve --json
@@ -54,20 +49,6 @@ has_cmd() {
 fail() {
   echo "✗ $1" >&2
   exit 1
-}
-
-validate_platform() {
-  case " $SUPPORTED_PLATFORMS " in
-    *" $1 "*) ;;
-    *) fail "unsupported platform: '$1' (supported: $SUPPORTED_PLATFORMS)" ;;
-  esac
-}
-
-detect_platform() {
-  local detected
-  detected="$(node -p "process.platform + '-' + process.arch")"
-  validate_platform "$detected"
-  printf '%s\n' "$detected"
 }
 
 download_artifact() {
@@ -98,16 +79,14 @@ validate_version() {
 }
 
 resolve_release_url() {
-  local raw_version="$1"
-  local platform="$2"
-  local normalized="$raw_version"
+  local normalized="$1"
 
   if [[ "$normalized" != v* ]]; then
     normalized="v${normalized}"
   fi
 
   local clean_version="${normalized#v}"
-  printf 'https://github.com/raybird/Memoria/releases/download/%s/memoria-%s-v%s.tar.gz\n' "$normalized" "$platform" "$clean_version"
+  printf 'https://github.com/raybird/Memoria/releases/download/%s/memoria-v%s.tar.gz\n' "$normalized" "$clean_version"
 }
 
 # Verify the downloaded tarball against a SHA256 sidecar (<source>.sha256). The sidecar is fetched
@@ -165,8 +144,7 @@ while [ "$#" -gt 0 ]; do
       ;;
     --platform)
       [ "$#" -ge 2 ] || fail "missing value for --platform"
-      validate_platform "$2"
-      REQUESTED_PLATFORM="$2"
+      echo "⚠ --platform has no effect: the same package runs on every platform" >&2
       shift 2
       ;;
     --print-release-url)
@@ -200,11 +178,7 @@ if ! has_cmd tar; then
   fail "tar is required to extract release artifacts"
 fi
 
-PLATFORM="${REQUESTED_PLATFORM:-$(detect_platform)}"
-validate_platform "$PLATFORM"
-REQUESTED_CLEAN_VERSION="${REQUESTED_VERSION#v}"
-DEFAULT_ARTIFACT_NAME="memoria-${PLATFORM}-v${REQUESTED_CLEAN_VERSION}.tar.gz"
-DEFAULT_RELEASE_URL="$(resolve_release_url "$REQUESTED_VERSION" "$PLATFORM")"
+DEFAULT_RELEASE_URL="$(resolve_release_url "$REQUESTED_VERSION")"
 
 if [ "$PRINT_RELEASE_URL" -eq 1 ]; then
   [ -z "$ARTIFACT_SOURCE" ] || fail "--print-release-url cannot be combined with --artifact"
@@ -219,7 +193,7 @@ fi
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-ARTIFACT_PATH="$TMP_DIR/$DEFAULT_ARTIFACT_NAME"
+ARTIFACT_PATH="$TMP_DIR/artifact.tar.gz"
 EXTRACT_DIR="$TMP_DIR/extracted"
 
 echo "=================================="
@@ -229,13 +203,17 @@ echo "=================================="
 echo ""
 echo "[preflight]"
 echo "- node: $(node --version)"
-echo "- platform: $PLATFORM"
 echo "- install dir: $INSTALL_DIR"
 echo "- artifact: $ARTIFACT_SOURCE"
 echo ""
 
 mkdir -p "$EXTRACT_DIR" "$INSTALL_DIR"
-download_artifact "$ARTIFACT_SOURCE" "$ARTIFACT_PATH"
+if ! download_artifact "$ARTIFACT_SOURCE" "$ARTIFACT_PATH"; then
+  # Releases up to v3.2.0 published one package per platform under other names (issue-55).
+  [ "$ARTIFACT_SOURCE" != "$DEFAULT_RELEASE_URL" ] \
+    || echo "v3.2.0 and earlier: use the install.sh attached to that release (https://github.com/raybird/Memoria/releases)" >&2
+  fail "could not download $ARTIFACT_SOURCE"
+fi
 verify_checksum "$ARTIFACT_PATH" "${ARTIFACT_SOURCE}.sha256"
 tar -C "$EXTRACT_DIR" -xzf "$ARTIFACT_PATH"
 
@@ -245,11 +223,11 @@ EXTRACTED_ROOT="${EXTRACTED_ROOTS[0]}"
 
 for required_path in \
   "$EXTRACTED_ROOT/bin/memoria" \
-  "$EXTRACTED_ROOT/lib/cli.mjs" \
-  "$EXTRACTED_ROOT/node_modules"; do
+  "$EXTRACTED_ROOT/lib/cli.mjs"; do
   [ -e "$required_path" ] || fail "artifact missing required path: $required_path"
 done
 
+# node_modules and pnpm-lock.yaml: left by v3.2.0 and earlier, no longer in the package.
 rm -rf \
   "$INSTALL_DIR/bin" \
   "$INSTALL_DIR/lib" \
@@ -267,7 +245,6 @@ echo ""
 echo "Installed files:"
 echo "- $INSTALL_DIR/bin/memoria"
 echo "- $INSTALL_DIR/lib/cli.mjs"
-echo "- $INSTALL_DIR/node_modules"
 echo ""
 echo "Next steps:"
 echo "1. Choose a data root (default setup path: ./memoria from your working directory)"

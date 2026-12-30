@@ -1,12 +1,12 @@
 # Install Guide
 
-最後驗證：2026-10-23，對照 setup 的 runtime／skill 部署流程、全域安裝與共用指令入口；未重新下載模型。Container 段落的 `MEMORIA_HOST` 於 2026-12-11 對照 issue-50 原始碼（沒有實際建置映像）。
+最後驗證：2026-10-23，對照 setup 的 runtime／skill 部署流程、全域安裝與共用指令入口；未重新下載模型。Container 段落的 `MEMORIA_HOST` 於 2026-12-11 對照 issue-50 原始碼（沒有實際建置映像）。Method B 於 2026-12-30 以通用安裝包實際安裝與升級（issue-55）。
 
 ## Environment
 
 - Node.js `>=22.16`（`node:sqlite` 從這個版本起有 FTS5 與 busy timeout）
 - npm 安裝跨平台（Linux / macOS / Windows）。SQLite 用 Node 內建的 `node:sqlite`，沒有原生模組，安裝時不需要編譯工具
-- no-clone release artifact 支援 Linux/macOS 的 x64 與 arm64；installer 依目前 Node runtime 自動選擇
+- no-clone release artifact 不分平台，Linux 與 macOS 使用同一個檔案
 - repo 開發模式需要 `pnpm`
 
 ## Method A: npm Install (Recommended)
@@ -151,7 +151,7 @@ memoria service uninstall
 
 ## Method B: No-Clone Tarball Install
 
-下載 release 中的 `install.sh` 後執行；installer 會依目前 Node runtime 自動選擇原生 artifact：
+下載 release 中的 `install.sh` 後執行：
 
 ```bash
 bash install.sh --version 3.2.0 --install-dir "$HOME/.local/share/memoria"
@@ -167,23 +167,19 @@ bash install.sh --version 3.2.0 --print-release-url
 
 ```bash
 bash install.sh \
-  --artifact ./memoria-linux-x64-v3.2.0.tar.gz \
+  --artifact ./memoria-v3.2.0.tar.gz \
   --install-dir "$HOME/.local/share/memoria"
 ```
 
-可用 artifact 平台名稱：
+每個版本只有一個安裝包，Linux 與 macOS、x64 與 arm64 都用同一個檔案：SQLite 由 Node 內建，安裝包裡沒有平台相關的程式。
 
-| OS | Node architecture | Artifact platform |
-|----|-------------------|-------------------|
-| Ubuntu/Linux | x64 | `linux-x64` |
-| Ubuntu/Linux | arm64 | `linux-arm64` |
-| macOS Intel | x64 | `darwin-x64` |
-| macOS Apple Silicon | arm64 | `darwin-arm64` |
+3.2.0 與更早的版本是每個平台各一個安裝包，要安裝那些版本，請用該版 release 附的 `install.sh`。
 
 Installer behavior:
 
 - 只部署 release runtime，不建立 repo
-- 依 `process.platform` + `process.arch` 選擇與 Node 相同架構的 native artifact；`--platform` 可供 URL 檢查與自動化明確指定
+- `--platform` 仍可使用，但不影響下載，只會印出一行說明，讓既有的自動化指令不會失敗
+- 安裝到既有目錄時會先移除舊的執行檔，包含 3.2.0 與更早版本留下的 `node_modules`；資料根目錄不受影響
 - 支援本地 tarball 路徑或 HTTPS URL
 - **自動驗證 tarball SHA256**：release 同時發布 `.tar.gz.sha256`，installer 會下載/讀取並比對，不符即中止；找不到 checksum 檔時警告後繼續（`--version` 也會先驗證格式）
 - 安裝後入口固定在 `<install-dir>/bin/memoria`
@@ -206,7 +202,8 @@ $HOME/.local/share/memoria/bin/memoria setup --serve --json
 - `artifact not found`: 檢查 `--artifact` 路徑或 URL 是否正確
 - `curl is required`: 使用本地 tarball，或先安裝 `curl`
 - `Node.js >= 22.16 is required (found <版本>)`: 升級 Node.js 到 22.16 以上後重試
-- `artifact missing required path`: 重新下載 tarball，確認不是 repo source archive
+- `artifact missing required path`: 重新下載 tarball，確認不是 repo source archive；若缺的是 `node_modules`，代表用了 3.2.0 或更早的 `install.sh`，請改用新版 release 附的那一份
+- `could not download`: 確認版本號與網路；要安裝 3.2.0 或更早的版本，請用該版 release 附的 `install.sh`
 
 ## Method C: Developer Setup From Repo
 

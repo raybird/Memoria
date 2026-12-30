@@ -38,9 +38,15 @@ After the tag lands, the `release.yml` workflow:
 
 1. Verifies the tag matches `package.json` version.
 2. Re-runs docs-check / check / build plus smoke, bootstrap, installer, service, and packed npm tests.
-3. Extracts the matching `[X.Y.Z]` section from `CHANGELOG.md` as release notes.
-4. Builds and tests native Linux/macOS x64/arm64 artifacts on matching runners, then uploads all tarballs, checksums, and `install.sh`.
+3. Packages the tarball once, on Linux, and runs the no-clone install test on it.
+4. Extracts the matching `[X.Y.Z]` section from `CHANGELOG.md` as release notes, then uploads the tarball, its checksum, and `install.sh` to the GitHub Release.
 5. Publishes `@raybird.chen/memoria` to npm with provenance.
+
+Every job runs on Linux (issue-55). macOS is covered by CI instead: `release-macos` in `ci.yml`
+installs the package built on Linux, and `npm-install` covers the npm route. Neither blocks a release,
+so check that `main`'s CI is green before running `release:publish`. Until v3.2.0 the workflow built
+one package per platform and waited for all four; that release took 43 minutes because GitHub had no
+macOS runner to give it.
 
 **npm authentication**: **trusted publishing (OIDC)** since v1.29.1 — there is no token. The
 package's trusted publisher on npmjs.com is bound to this repository and `release.yml`, the publish
@@ -92,7 +98,7 @@ Release should stop immediately if any of these fail (they all run in CI as well
 - `pnpm run release:package` — deployed skill packaging contract (`DEPLOYED_SKILL.md` version + required assets + no repo-only instructions)
 - `bash scripts/test-bootstrap.sh` — bootstrap deployed skill checks
 - `bash scripts/test-no-clone-install.sh` — no-clone deployed skill checks
-- `bash scripts/test-installer-platform.sh` — Linux/macOS x64/arm64 URL routing contract
+- `bash scripts/test-installer-platform.sh` — every platform resolves to the same package URL; Node version floor
 - `bash scripts/test-service-manager.sh` — mocked systemd user and LaunchAgent lifecycle
 - `bash scripts/test-npm-install.sh` — packed npm layout and installed runtime checks
 - `bash scripts/test-memory-browser.sh` and `bash scripts/test-ui-http.sh` — paged read-only memory contracts, local UI routes and access boundaries (CI `http-mcp` group)
@@ -101,12 +107,15 @@ For UI changes, also complete the isolated browser matrix in `docs/issues/issue-
 
 ## Release Artifacts
 
-Four native tarballs plus a `.sha256` sidecar each, a standalone `install.sh`, and
-`@raybird.chen/memoria` on npm:
+One tarball plus its `.sha256` sidecar, a standalone `install.sh`, and `@raybird.chen/memoria` on npm:
 
 ```
-dist/release/memoria-{linux,darwin}-{x64,arm64}-vX.Y.Z.tar.gz
+dist/release/memoria-vX.Y.Z.tar.gz
 ```
+
+The same tarball serves every platform. SQLite comes from Node (issue-46) and the npm dependencies are
+bundled into `cli.mjs`, so it holds no native code and no `node_modules`; `release:package` fails if
+one gets in. Adding a native dependency would bring per-platform packages back.
 
 **Contents are not listed here.** This document used to carry two hand-written inventories, and both
 were wrong: they still described a tarball and an npm package from before `skills/memoria-vector`
@@ -116,11 +125,11 @@ artifacts instead:
 
 ```bash
 npm pack --dry-run          # what npm ships (authoritative: package.json "files")
-tar -tf dist/release/memoria-linux-x64-vX.Y.Z.tar.gz   # what the tarball ships
+tar -tf dist/release/memoria-vX.Y.Z.tar.gz   # what the tarball ships
 ```
 
-The two are not identical by design — the tarball uses a `bin/` + `lib/` layout and carries
-`node_modules`, while npm ships `dist/cli.mjs` and the docs. What *is* guaranteed is that nothing npm
+The two are not identical by design — the tarball uses a `bin/` + `lib/` layout, while npm
+ships `dist/cli.mjs` and the docs. What *is* guaranteed is that nothing npm
 ships is missing from the tarball unless it is declared, with a reason, in `DELIVERED_ELSEWHERE`
 inside `scripts/check-delivery-parity.mjs`. That check runs in `release:package`, which both
 `ci.yml` and `release.yml` execute, and again against the **downloaded** artifact in

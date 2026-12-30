@@ -2,7 +2,7 @@
 
 Shared guidance for coding agents operating in this repository. `CLAUDE.md` imports this file with `@AGENTS.md`; maintain common rules here and Claude-specific additions in `CLAUDE.md`.
 
-Last verified: 2026-12-08 for the CI command list against `.github/workflows/ci.yml` (issue-46 `min-node-smoke` on Node 22.16.0); local UI references last checked 2026-10-26 against the issue-30 implementation.
+Last verified: 2026-12-30 for the CI command list against `.github/workflows/ci.yml` (issue-55 `release-macos`); local UI references last checked 2026-10-26 against the issue-30 implementation.
 
 ## Project Snapshot
 
@@ -153,6 +153,7 @@ Additional CI jobs:
 - npm-install (Ubuntu/macOS): `test-installer-platform`, `test-service-manager`, `test-npm-install` in that order, after install/build.
 - min-node-smoke: install/check the built entrypoint, then run `test:unit` and `test-smoke` under Node 22.16.0 (the minimum supported runtime).
 - release: build, `pnpm run release:package`, then `bash scripts/test-no-clone-install.sh`.
+- release-macos: `bash scripts/test-no-clone-install.sh` on macOS against the package the `release` job built on Linux.
 
 ## Repository Layout
 
@@ -179,7 +180,7 @@ Additional CI jobs:
 - `scripts/test-mcp-e2e.sh`: MCP/libSQL hybrid + incremental sync test.
 - `scripts/test-vector-recall.sh`: semantic recall (`mode:'vector'`) contract — embed→store→top_k→map→fuse plumbing, degradation matrix, stats counters (stub provider; `MEMORIA_VECTOR_E2E_REAL=1` adds a live-model assertion).
 - `scripts/test-bootstrap.sh`: bootstrap test (AI Agent self-install flow).
-- `scripts/test-installer-platform.sh`: installer release URL routing contract for Linux/macOS on x64/arm64.
+- `scripts/test-installer-platform.sh`: installer contract: the same release URL on every platform, `--platform` accepted without effect, Node version floor.
 - `scripts/test-npm-install.sh`: packs and installs the published npm layout, then verifies installed mode and the deployed skill launcher (Ubuntu/macOS CI).
 - `scripts/test-service-manager.sh`: mock-based Linux systemd user + macOS LaunchAgent definition/lifecycle test.
 - `scripts/test-wiki-ingest.sh`: raw source ingest + source-summary page test.

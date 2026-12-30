@@ -221,20 +221,40 @@ jobs:
       - name: Build dist artifact
         run: pnpm run build
 
-      - name: Capture release version
-        id: release_meta
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
       - name: Package release artifact
         run: pnpm run release:package
 
       - name: Run no-clone install test
         run: bash scripts/test-no-clone-install.sh
 
-      - name: Upload Linux x64 release artifact
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: memoria-linux-x64-v${{ steps.release_meta.outputs.version }}
-          path: dist/release/memoria-linux-x64-v${{ steps.release_meta.outputs.version }}.tar.gz
+          name: release-package
+          if-no-files-found: error
+          path: |
+            dist/release/memoria-v*.tar.gz
+            dist/release/memoria-v*.tar.gz.sha256
+
+  release-macos:
+    name: No-clone install (macOS)
+    runs-on: macos-latest
+    needs: release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The package built on Linux, not one built here: that is the file users on macOS download.
+      - name: Download release artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: release-package
+          path: dist/release
+
+      - name: Run no-clone install test
+        run: bash scripts/test-no-clone-install.sh

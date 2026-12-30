@@ -216,8 +216,8 @@ verify_shipped() {
     # check was green, so this asks the published bytes rather than the build log.
     local tmp
     tmp="$(mktemp -d)"
-    gh release download "$tag" --pattern "memoria-linux-x64-*.tar.gz" --dir "$tmp" --clobber
-    node scripts/check-delivery-parity.mjs "$tmp/memoria-linux-x64-$tag.tar.gz" "memoria-linux-x64-$tag" \
+    gh release download "$tag" --pattern "memoria-$tag.tar.gz" --dir "$tmp" --clobber
+    node scripts/check-delivery-parity.mjs "$tmp/memoria-$tag.tar.gz" "memoria-$tag" \
         || die "the PUBLISHED artifact fails delivery parity"
     rm -rf "$tmp"
 

@@ -7,7 +7,7 @@ on:
 
 jobs:
   validate:
-    name: Validate release
+    name: Validate and package
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -53,74 +53,27 @@ jobs:
           bash scripts/test-service-manager.sh
           bash scripts/test-npm-install.sh
 
-  artifacts:
-    name: Artifact (${{ matrix.platform }})
-    needs: validate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux-x64
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-          - runner: macos-15-intel
-            platform: darwin-x64
-          - runner: macos-15
-            platform: darwin-arm64
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 10
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Verify native runner platform
-        env:
-          EXPECTED_PLATFORM: ${{ matrix.platform }}
-        run: |
-          ACTUAL_PLATFORM="$(node -p "process.platform + '-' + process.arch")"
-          if [ "$ACTUAL_PLATFORM" != "$EXPECTED_PLATFORM" ]; then
-            echo "Runner platform $ACTUAL_PLATFORM does not match $EXPECTED_PLATFORM" >&2
-            exit 1
-          fi
-
-      - name: Capture release version
-        id: release_meta
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Package native release artifact
-        env:
-          MEMORIA_RELEASE_PLATFORM: ${{ matrix.platform }}
+      # One package for every platform (issue-55). It is built and tested here on Linux only: waiting
+      # for four runners held v3.2.0 back for 40 minutes when GitHub ran out of macOS machines. CI
+      # installs the same package on macOS.
+      - name: Package release artifact
         run: pnpm run release:package
 
       - name: Test no-clone installation
         run: bash scripts/test-no-clone-install.sh
 
-      - name: Upload native release artifact
+      - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.platform }}
+          name: release-package
           if-no-files-found: error
           path: |
-            dist/release/memoria-${{ matrix.platform }}-v${{ steps.release_meta.outputs.version }}.tar.gz
-            dist/release/memoria-${{ matrix.platform }}-v${{ steps.release_meta.outputs.version }}.tar.gz.sha256
+            dist/release/memoria-v*.tar.gz
+            dist/release/memoria-v*.tar.gz.sha256
 
   publish:
     name: Publish release
-    needs: artifacts
+    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,12 +100,11 @@ jobs:
       - name: Build npm package
         run: pnpm run build
 
-      - name: Download native release artifacts
+      - name: Download release artifact
         uses: actions/download-artifact@v8
         with:
-          pattern: release-*
+          name: release-package
           path: dist/release
-          merge-multiple: true
 
       - name: Extract release notes from CHANGELOG
         run: |
